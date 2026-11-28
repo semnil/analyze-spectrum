@@ -30,6 +30,9 @@ run-name: ffmpeg watch 🔭
 # attempt runs on another runner. Exit 3 on attempt 3 fails detect. Why it does not retry on the same runner is in the
 # section "Patch release for an ffmpeg update" of vendor/py-analyze-common/AGENTS.md.
 #
+# land stops before it opens the pin pull request when build_assets/ffmpeg.json on master is not the one detect compared,
+# and before it opens the bump when it is not the one smoke tested, so the next run's detect compares the pin on master.
+#
 # An open pull request from an earlier run (head branch ffmpeg-watch/...) stops land before it changes anything. The
 # branch names carry the run id and attempt, so a branch an earlier run pushed without opening its pull request does
 # not collide with the next run's.
@@ -60,6 +63,7 @@ jobs:
         shell: bash
     outputs:
       commit: ${{ steps.snapshot.outputs.commit }}
+      pin_blob: ${{ steps.snapshot.outputs.pin_blob }}
       pin_update: ${{ steps.detect.outputs.pin_update }}
       bump: ${{ steps.detect.outputs.bump }}
       series: ${{ steps.detect.outputs.series }}
@@ -87,7 +91,9 @@ jobs:
         id: snapshot
         run: |
           commit=$(git rev-parse HEAD)
+          pin_blob=$(git rev-parse "HEAD:build_assets/ffmpeg.json")
           echo "commit=${commit}" >> "${GITHUB_OUTPUT}"
+          echo "pin_blob=${pin_blob}" >> "${GITHUB_OUTPUT}"
 
       - name: Set Up Python 🐍
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -262,6 +268,7 @@ jobs:
           VERSION: ${{ needs.detect.outputs.version }}
           NEXT_VERSION: ${{ needs.detect.outputs.next_version }}
           RELEASE_SHA: ${{ needs.detect.outputs.release_sha }}
+          PIN_BLOB: ${{ needs.detect.outputs.pin_blob }}
           CANDIDATE: ${{ runner.temp }}/pin/ffmpeg.json
         run: |
           : Land the Pin and the Bump
@@ -395,9 +402,20 @@ jobs:
             windows_note=" BtbN/FFmpeg-Builds has no win64 build of the ${SERIES} series yet, so Windows bundles ${WINDOWS_SERIES}."
           fi
 
+          # The pin smoke tested: the new pin when detect made one, otherwise the pin detect compared.
+          if [[ "${PIN_UPDATE}" == true ]]; then
+            tested_pin=$(git hash-object "${CANDIDATE}")
+          else
+            tested_pin="${PIN_BLOB}"
+          fi
+
           if [[ "${PIN_UPDATE}" == true ]]; then
             branch="ffmpeg-watch/pin-${SERIES}-${WINDOWS_SERIES}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
             start "${branch}"
+            if [[ "$(git rev-parse "HEAD:${pin_file}")" != "${PIN_BLOB}" ]]; then
+              echo "::error::${pin_file} on master is not the one detect compared — not updating it"
+              exit 1
+            fi
             cp "${CANDIDATE}" "${pin_file}"
             diff=$(git diff -- "${pin_file}")
             fence=$(printf '\140\140\140')
@@ -410,6 +428,10 @@ jobs:
           if [[ "${BUMP}" == true ]]; then
             branch="ffmpeg-watch/bump-v${NEXT_VERSION}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
             start "${branch}"
+            if [[ "$(git rev-parse "HEAD:${pin_file}")" != "${tested_pin}" ]]; then
+              echo "::error::${pin_file} on master is not the one smoke tested — not bumping"
+              exit 1
+            fi
             read_version() { sed -n 's/^__version__ = "\(.*\)"$/\1/p' "${version_file}"; }
             current=$(read_version)
             if [[ "${current}" != "${VERSION}" ]]; then

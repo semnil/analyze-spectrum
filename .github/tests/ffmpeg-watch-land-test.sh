@@ -11,6 +11,8 @@
 # opened and merged each pull request, and what land dispatched. It also checks that a queued detect reads the
 # updated pin, version and tags from master after an earlier run completes, that smoke uses its recorded commit, that
 # the detect step hands the next attempt to retry when the CLI exits 3, and that retry dispatches it with GITHUB_TOKEN.
+# PIN_AFTER_MERGE makes the fake gh commit that pin to master right after it merges the pin pull request, as another
+# change to master would, and land must then stop before the bump.
 # WORKFLOW_FILE selects the workflow under test (relative to the repository root, or absolute).
 set -euo pipefail
 
@@ -110,6 +112,22 @@ def codecov(state, sha):
     return outcome
 
 
+def commit_pin(content):
+    """A commit on master that writes content to the pin file."""
+    env = dict(GIT_ENV, GIT_INDEX_FILE=os.path.join(os.path.dirname(STATE), "pin-index"))
+
+    def run(*args, stdin=None):
+        return subprocess.run(["git", "-C", REMOTE, *args], input=stdin, capture_output=True, text=True, env=env,
+                              check=True).stdout.strip()
+
+    master = run("rev-parse", "refs/heads/master")
+    blob = run("hash-object", "-w", "--stdin", stdin=content + "\n")
+    run("read-tree", master)
+    run("update-index", "--add", "--cacheinfo", f"100644,{blob},{os.environ['FAKE_PIN_FILE']}")
+    commit = run("commit-tree", run("write-tree"), "-p", master, "-m", "another change to the pin")
+    run("update-ref", "refs/heads/master", commit)
+
+
 def merge_pr(state, pr, head, token):
     master = git("rev-parse", "refs/heads/master")
     merge = git("commit-tree", f"{head}^{{tree}}", "-p", master, "-p", head,
@@ -118,6 +136,8 @@ def merge_pr(state, pr, head, token):
     pr.update(state="MERGED", merged_by=token, merge=merge)
     if token == APP:
         add_run(state, "ci.yaml", "push", merge, "success")
+    if os.environ.get("PIN_AFTER_MERGE") and pr["head"].startswith("ffmpeg-watch/pin-"):
+        commit_pin(os.environ["PIN_AFTER_MERGE"])
 
 
 def main():
@@ -231,6 +251,8 @@ printf '{"series": "8.1"}\n' > "$work/seed/$pin_file"
 git -C "$work/seed" add -A
 git -C "$work/seed" commit -q -m base
 base=$(git -C "$work/seed" rev-parse HEAD)
+base_pin_blob=$(git -C "$work/seed" rev-parse "HEAD:$pin_file")
+other_pin_blob=$(printf '{"series": "8.0"}\n' | git hash-object --stdin)
 git -C "$work/seed" tag v1.4.1
 git -C "$work/seed" push -q origin master v1.4.1
 printf '{"series": "9.0"}\n' > "$work/candidate.json"
@@ -268,6 +290,15 @@ if [ -z "$snapshot" ] || [ "$snapshot" = null ]; then
 fi
 (cd "$work/detect" && GITHUB_OUTPUT="$work/snapshot-output" bash -e -o pipefail -c "$snapshot")
 snapshot_commit=$(sed -n 's/^commit=//p' "$work/snapshot-output")
+count=$((count + 1))
+if [ "$(sed -n 's/^pin_blob=//p' "$work/snapshot-output")" = "$(git -C "$work/detect" rev-parse "$completed:$pin_file")" ] \
+  && [ "$(yq '.jobs.detect.outputs.pin_blob' "$workflow_path")" = '${{ steps.snapshot.outputs.pin_blob }}' ] \
+  && [ "$(yq '.jobs.land.steps[] | select(.name == "Land 🛬") | .env.PIN_BLOB' "$workflow_path")" = '${{ needs.detect.outputs.pin_blob }}' ]; then
+  echo "ok   land reads the blob of the pin detect compared, recorded and exported by detect"
+else
+  failures=$((failures + 1))
+  echo "FAIL land must read the blob of the pin detect compared, recorded and exported by detect"
+fi
 count=$((count + 1))
 if [ "$snapshot_commit" = "$completed" ] \
   && [ "$(yq '.jobs.detect.outputs.commit' "$workflow_path")" = '${{ steps.snapshot.outputs.commit }}' ] \
@@ -451,7 +482,7 @@ run_land() {
   mkdir "$work/land-process"
   git clone -q --depth 1 "file://$work/remote.git" "$work/land" 2>/dev/null
   if out=$(cd "$work/land" && env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL \
-    SERIES=9.0 WINDOWS_SERIES=9.0 "$@" PATH="$work/bin:$PATH" LAND_DIR="$work/land-process" FAKE_STATE="$work/state.json" \
+    SERIES=9.0 WINDOWS_SERIES=9.0 PIN_BLOB="$base_pin_blob" "$@" FAKE_PIN_FILE="$pin_file" PATH="$work/bin:$PATH" LAND_DIR="$work/land-process" FAKE_STATE="$work/state.json" \
     FAKE_REMOTE="$work/remote.git" FAKE_APP_TOKEN="$app_token" FAKE_GITHUB_TOKEN="$github_token" \
     FAKE_APP_SLUG="$app_slug" FAKE_BOT_ID="$bot_id" GH_TOKEN="$github_token" APP_TOKEN="$app_token" \
     APP_SLUG="$app_slug" PIN_UPDATE="$pin_update" BUMP="$bump" VERSION=1.4.1 NEXT_VERSION=1.4.2 \
@@ -591,6 +622,29 @@ run_land false false "$base"
 check "a version without its tag dispatches tag-release.yml with release_sha" \
   "exit=0" "master=" "version=1.4.1" "pin=8.1" \
   "dispatches=tag-release.yml@master sha=${base} by ${github_token}"
+
+want_error="${pin_file} on master is not the one detect compared — not updating it"
+run_land true true "" PIN_BLOB="$other_pin_blob"
+check "a pin changed on master after detect stops land before it pushes the new pin" \
+  "exit=nonzero" "master=" "version=1.4.1" "pin=8.1" "dispatches="
+if git -C "$work/remote.git" for-each-ref --format='%(refname)' refs/heads/ffmpeg-watch | grep -q .; then
+  failures=$((failures + 1))
+  echo "FAIL a pin changed on master after detect stops land before it pushes the new pin: a branch was pushed"
+fi
+
+want_error="${pin_file} on master is not the one smoke tested — not bumping"
+run_land true true "" PIN_AFTER_MERGE='{"series": "9.1"}'
+check "a pin changed on master after the new pin merged stops land before the bump" \
+  "exit=nonzero" \
+  "master=Merge pull request #11 from o/ffmpeg-watch/pin-9.0-9.0-7-1 | another change to the pin" \
+  "version=1.4.1" "pin=9.1" \
+  "pr ffmpeg-watch/pin-9.0-9.0 MERGED opened_by=${app_token} merged_by=${app_token}" \
+  "dispatches=" "push_ci_on_last_merge=1" "$author"
+
+want_error="${pin_file} on master is not the one smoke tested — not bumping"
+run_land false true "" PIN_BLOB="$other_pin_blob"
+check "a bump resumed on its own stops when the pin on master is not the one detect compared" \
+  "exit=nonzero" "master=" "version=1.4.1" "pin=8.1" "dispatches="
 
 want_error="pull requests from an earlier run are still open: #5"
 SEED_PRS='[{"number": 5, "head": "ffmpeg-watch/pin-9.0-6-1", "state": "OPEN", "opened_by": "x", "merged_by": null, "merge": null}]' \
