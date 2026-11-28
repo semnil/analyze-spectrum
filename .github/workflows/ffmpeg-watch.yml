@@ -6,7 +6,7 @@ run-name: ffmpeg watch 🔭
 #
 # detect compares build_assets/ffmpeg.json with the osxexperts.net page and the latest release of BtbN/FFmpeg-Builds
 # (analyze_common.ffmpeg_release). macOS takes the page's Apple Silicon builds, checked against the page's SHA256;
-# Windows takes the page's series when that release has its win64 build, and until then the newest series it has from
+# Windows takes the page's series when that release has its win64 gpl build, and until then the newest series it has from
 # Windows' own up to the page's, which the detect step reports as a warning. When the pin changes, detect keeps the new pin as an artifact.
 # It also decides on a patch release: when __version__ equals the latest vX.Y.Z tag and either the pin changes now
 # or the pin on master already differs from the one that tag released: the pin file at the tag, or, for a tag without
@@ -137,7 +137,7 @@ jobs:
             macos_series=$(sed -n 's/^series=//p' "${GITHUB_OUTPUT}" | tail -n 1)
             windows_series=$(sed -n 's/^windows_series=//p' "${GITHUB_OUTPUT}" | tail -n 1)
             if [[ "${windows_series}" != "${macos_series}" ]]; then
-              echo "::warning::BtbN/FFmpeg-Builds has no win64 build of the ffmpeg ${macos_series} series yet; Windows bundles ${windows_series}"
+              echo "::warning::BtbN/FFmpeg-Builds has no win64 gpl build of the ffmpeg ${macos_series} series yet; Windows bundles ${windows_series}"
             fi
           fi
           exit "${status}"
@@ -399,7 +399,7 @@ jobs:
             windows_note=""
           else
             bundled="${SERIES} on macOS and ${WINDOWS_SERIES} on Windows"
-            windows_note=" BtbN/FFmpeg-Builds has no win64 build of the ${SERIES} series yet, so Windows bundles ${WINDOWS_SERIES}."
+            windows_note=" BtbN/FFmpeg-Builds has no win64 gpl build of the ${SERIES} series yet, so Windows bundles ${WINDOWS_SERIES}."
           fi
 
           # The pin smoke tested: the new pin when detect made one, otherwise the pin detect compared.

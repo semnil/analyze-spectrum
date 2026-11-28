@@ -393,7 +393,7 @@ if [[ "$out_of_last_detect" == *"::warning::"* ]]; then
 else
   echo "ok   detect with one series for both OSes does not warn"
 fi
-want_error="::warning::BtbN/FFmpeg-Builds has no win64 build of the ffmpeg 9.1 series yet; Windows bundles 9.0"
+want_error="::warning::BtbN/FFmpeg-Builds has no win64 gpl build of the ffmpeg 9.1 series yet; Windows bundles 9.0"
 FAKE_WINDOWS_SERIES=9.0 check_detect "detect warns while Windows bundles an earlier series" 0 1 0 1 "pin_update=false" "bump=false" \
   "series=9.1" "windows_series=9.0"
 for attempt in 0 x 1.5 ''; do
@@ -597,7 +597,7 @@ check "a pin whose Windows series stays behind lands under both series" \
   "dispatches=" "push_ci_on_last_merge=1" "$author" "$author"
 check_texts "a pin whose Windows series stays behind names both series" \
   "build: update the bundled ffmpeg to 9.1 on macOS and 9.0 on Windows" \
-  "BtbN/FFmpeg-Builds has no win64 build of the 9.1 series yet, so Windows bundles 9.0." "the 9.1 series of BtbN" \
+  "BtbN/FFmpeg-Builds has no win64 gpl build of the 9.1 series yet, so Windows bundles 9.0." "the 9.1 series of BtbN" \
   "Patch release that bundles ffmpeg 9.1 on macOS and 9.0 on Windows. "
 
 run_land false true "" SERIES=9.1 WINDOWS_SERIES=9.0
