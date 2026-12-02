@@ -604,7 +604,7 @@ _UPDATE_LOCKED = ("#url-input", "#browse-btn", "#submit-btn", "#add-btn", "#load
 
 
 @contextlib.contextmanager
-def _update_page(updater, on_dialog, lang="en", prepare=None):
+def _update_page(updater, lang="en", prepare=None):
     """The real index.html, served with ``updater`` behind the update endpoints.
     ``lang`` is stored in the settings file first; ``prepare(page)`` runs
     before the page loads."""
@@ -618,7 +618,6 @@ def _update_page(updater, on_dialog, lang="en", prepare=None):
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             page = browser.new_context().new_page()
-            page.on("dialog", on_dialog)
             if prepare is not None:
                 prepare(page)
             page.goto(f"http://127.0.0.1:{server.server_address[1]}/index.html")
@@ -635,15 +634,11 @@ def _update_page(updater, on_dialog, lang="en", prepare=None):
 @pytest.mark.skipif(not _HAS_PLAYWRIGHT, reason="playwright not installed")
 def test_accepted_update_locks_the_page_until_the_install_fails():
     updater = _PageUpdater("9.9.9")
-    asked = []
-
-    def accept(dialog):
-        asked.append(dialog.message)
-        dialog.accept()
-
-    with _update_page(updater, accept) as page:
+    with _update_page(updater) as page:
+        dialog = page.get_by_role("dialog", name="Spectrum Analyzer")
+        assert "9.9.9" in dialog.inner_text()
+        dialog.get_by_role("button", name="Update", exact=True).click()
         page.wait_for_function("document.getElementById('submit-btn').disabled", timeout=10000)
-        assert len(asked) == 1 and "9.9.9" in asked[0]
         assert all(page.is_disabled(selector) for selector in _UPDATE_LOCKED)
         assert "Downloading update" in page.inner_text("#status")
         updater.release.set()
@@ -656,16 +651,12 @@ def test_accepted_update_locks_the_page_until_the_install_fails():
 @pytest.mark.skipif(not _HAS_PLAYWRIGHT, reason="playwright not installed")
 def test_declined_update_installs_nothing():
     updater = _PageUpdater("9.9.9")
-    asked = []
-
-    def dismiss(dialog):
-        asked.append(dialog.message)
-        dialog.dismiss()
-
-    with _update_page(updater, dismiss) as page:
-        page.wait_for_function("document.getElementById('settings-toggle') !== null", timeout=10000)
-        page.wait_for_load_state("networkidle")
-        assert len(asked) == 1
+    with _update_page(updater) as page:
+        dialog = page.get_by_role("dialog", name="Spectrum Analyzer")
+        assert "127.0.0.1" not in dialog.inner_text()
+        page.keyboard.press("Escape")
+        page.evaluate("window.analyzeUpdate.ready")
+        assert not dialog.is_visible()
         assert all(page.is_enabled(selector) for selector in _UPDATE_LOCKED)
     assert updater.checks == 1
     assert updater.installed == []
@@ -674,7 +665,7 @@ def test_declined_update_installs_nothing():
 @pytest.mark.skipif(not _HAS_PLAYWRIGHT, reason="playwright not installed")
 def test_launch_check_off_does_not_ask_the_release_feed():
     updater = _PageUpdater("9.9.9", launch_check=False)
-    with _update_page(updater, lambda d: d.dismiss()) as page:
+    with _update_page(updater) as page:
         page.wait_for_function("document.getElementById('settings-toggle') !== null", timeout=10000)
         page.wait_for_load_state("networkidle")
     assert updater.checks == 0
@@ -683,7 +674,7 @@ def test_launch_check_off_does_not_ask_the_release_feed():
 @pytest.mark.skipif(not _HAS_PLAYWRIGHT, reason="playwright not installed")
 def test_unchecking_launch_check_saves_it_in_the_app():
     updater = _PageUpdater(None)
-    with _update_page(updater, lambda d: d.dismiss()) as page:
+    with _update_page(updater) as page:
         page.wait_for_load_state("networkidle")
         page.click("#settings-toggle")
         page.wait_for_selector("#settings-update-launch")
@@ -716,12 +707,13 @@ _RENDER_JS = {
 def test_saving_is_locked_while_an_update_installs(result):
     updater = _PageUpdater("9.9.9", launch_check=False)
     saves = []
-    with _update_page(updater, lambda d: d.accept()) as page:
+    with _update_page(updater) as page:
         page.on("request", lambda r: saves.append(r.url) if "/save" in r.url else None)
         page.wait_for_load_state("networkidle")
         page.evaluate(_RENDER_JS[result])
         page.click("#settings-toggle")
         page.click("#settings-update-now")
+        page.get_by_role("button", name="Update", exact=True).click()
         page.wait_for_function("document.getElementById('submit-btn').disabled", timeout=10000)
         assert page.eval_on_selector_all(".save-btn", "bs => bs.length > 0 && bs.every(b => b.disabled)")
         page.evaluate("saveResult(lastData); saveImage(lastData);")
@@ -746,7 +738,7 @@ _FOCUS_ON_DIALOG_JS = "document.activeElement === document.querySelector('.setti
 def test_escape_during_check_now_keeps_the_analysis_and_the_dialog():
     updater = _PageUpdater(None, launch_check=False)
     updater.check_gate = threading.Event()
-    with _update_page(updater, lambda d: d.dismiss()) as page:
+    with _update_page(updater) as page:
         page.wait_for_load_state("networkidle")
         page.evaluate(_RUNNING_ANALYSIS_JS)
         page.click("#settings-toggle")
@@ -765,7 +757,7 @@ def test_escape_during_check_now_keeps_the_analysis_and_the_dialog():
 def test_escape_during_a_save_closes_the_dialog_and_keeps_the_analysis():
     updater = _PageUpdater(None, launch_check=True)
     updater.save_gate = threading.Event()
-    with _update_page(updater, lambda d: d.dismiss()) as page:
+    with _update_page(updater) as page:
         page.wait_for_load_state("networkidle")
         page.evaluate(_RUNNING_ANALYSIS_JS)
         page.click("#settings-toggle")
@@ -788,7 +780,7 @@ def test_escape_during_a_save_closes_the_dialog_and_keeps_the_analysis():
 def test_escape_after_the_status_redraw_keeps_the_analysis_and_closes_the_dialog():
     updater = _PageUpdater(None, launch_check=False)
     updater.status_gate = threading.Event()
-    with _update_page(updater, lambda d: d.dismiss()) as page:
+    with _update_page(updater) as page:
         page.wait_for_function("document.getElementById('settings-toggle') !== null", timeout=10000)
         page.evaluate(_RUNNING_ANALYSIS_JS)
         page.click("#settings-toggle")
@@ -805,10 +797,11 @@ def test_escape_after_the_status_redraw_keeps_the_analysis_and_closes_the_dialog
 @pytest.mark.skipif(not _HAS_PLAYWRIGHT, reason="playwright not installed")
 def test_settings_button_keeps_focus_and_refuses_while_an_update_downloads():
     updater = _PageUpdater("9.9.9", launch_check=False)
-    with _update_page(updater, lambda d: d.accept()) as page:
+    with _update_page(updater) as page:
         page.wait_for_load_state("networkidle")
         page.click("#settings-toggle")
         page.click("#settings-update-now")
+        page.get_by_role("button", name="Update", exact=True).click()
         page.wait_for_function("document.getElementById('submit-btn').disabled", timeout=10000)
         assert page.evaluate("document.activeElement.id") == "settings-toggle"
         assert page.get_attribute("#settings-toggle", "aria-disabled") == "true"
@@ -824,7 +817,7 @@ def test_settings_button_keeps_focus_and_refuses_while_an_update_downloads():
 @pytest.mark.skipif(not _HAS_PLAYWRIGHT, reason="playwright not installed")
 def test_tab_from_the_dialog_itself_goes_to_the_first_and_last_control():
     updater = _PageUpdater(None, launch_check=False)
-    with _update_page(updater, lambda d: d.dismiss()) as page:
+    with _update_page(updater) as page:
         page.wait_for_load_state("networkidle")
         page.click("#settings-toggle")
         page.evaluate("document.querySelector('.settings-box').focus()")
@@ -840,10 +833,11 @@ def test_tab_from_the_dialog_itself_goes_to_the_first_and_last_control():
 def test_settings_stay_closed_after_an_installed_update_could_not_restart():
     from analyze_common.update import Handoff
     updater = _PageUpdater("9.9.9", launch_check=False, install_result=Handoff(None, restart_error="Resource busy"))
-    with _update_page(updater, lambda d: d.accept()) as page:
+    with _update_page(updater) as page:
         page.wait_for_load_state("networkidle")
         page.click("#settings-toggle")
         page.click("#settings-update-now")
+        page.get_by_role("button", name="Update", exact=True).click()
         page.wait_for_selector("#status.error", timeout=10000)
         assert "could not restart (Resource busy)" in page.inner_text("#status")
         assert page.is_enabled("#submit-btn")
@@ -859,7 +853,7 @@ def test_outside_press_keeps_escape_in_the_settings_dialog():
     focus returns to the settings button when the press closes the dialog."""
     updater = _PageUpdater(None, launch_check=False)
     updater.check_gate = threading.Event()
-    with _update_page(updater, lambda d: d.dismiss()) as page:
+    with _update_page(updater) as page:
         page.evaluate("window.analyzeUpdate.ready")
         page.evaluate(_RUNNING_ANALYSIS_JS)
         page.focus("#settings-toggle")
@@ -903,7 +897,7 @@ def test_stored_theme_and_language_apply_before_main_js_runs():
     def block_main_js(page):
         page.route("**/main.js", lambda route: (blocked.append(route.request.url), route.abort()))
 
-    with _update_page(_PageUpdater(None, launch_check=False), lambda d: d.dismiss(),
+    with _update_page(_PageUpdater(None, launch_check=False),
                       lang="ja", prepare=block_main_js) as page:
         page.wait_for_load_state("domcontentloaded")
         assert blocked
@@ -913,7 +907,7 @@ def test_stored_theme_and_language_apply_before_main_js_runs():
 
 @pytest.mark.skipif(not _HAS_PLAYWRIGHT, reason="playwright not installed")
 def test_theme_and_language_picked_are_there_at_the_next_launch():
-    with _update_page(_PageUpdater(None, launch_check=False), lambda d: d.dismiss()) as page:
+    with _update_page(_PageUpdater(None, launch_check=False)) as page:
         page.wait_for_load_state("networkidle")
         page.click("#theme-toggle")
         page.click("#lang-toggle")
@@ -944,7 +938,7 @@ def test_quick_theme_picks_are_saved_one_after_another(monkeypatch):
         return result
 
     monkeypatch.setattr(gui._ui_settings, "update", slow_first)
-    with _update_page(_PageUpdater(None, launch_check=False), lambda d: d.dismiss()) as page:
+    with _update_page(_PageUpdater(None, launch_check=False)) as page:
         page.wait_for_load_state("networkidle")
         arrived.clear()
         calls.clear()
@@ -963,7 +957,7 @@ def test_quick_theme_picks_are_saved_one_after_another(monkeypatch):
 @pytest.mark.skipif(not _HAS_PLAYWRIGHT, reason="playwright not installed")
 def test_failed_theme_save_shows_the_cause_and_keeps_the_theme(monkeypatch):
     gui = _gui_module()
-    with _update_page(_PageUpdater(None, launch_check=False), lambda d: d.dismiss()) as page:
+    with _update_page(_PageUpdater(None, launch_check=False)) as page:
         page.wait_for_load_state("networkidle")
 
         def fail(key, value):
