@@ -44,6 +44,8 @@ License: BSD 3-Clause License
 Website: https://opus-codec.org/
 The license, with its copyright notice, is in licenses/opus.txt next
 to this file.
+When the macOS app has ffmpeg-NOTICES.txt next to this file, that file
+holds the notices of the libopus source files built into ffmpeg and ffprobe.
 
 ----------------------------------------------------------------------
 dav1d (in the macOS build of FFmpeg)
@@ -52,6 +54,8 @@ License: BSD 2-Clause License
 Website: https://code.videolan.org/videolan/dav1d
 The license, with its copyright notice, is in licenses/dav1d.txt next
 to this file.
+When the macOS app has ffmpeg-NOTICES.txt next to this file, that file
+holds the notices of the dav1d source files built into ffmpeg and ffprobe.
 
 ----------------------------------------------------------------------
 yt-dlp

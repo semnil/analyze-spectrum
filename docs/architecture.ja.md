@@ -143,7 +143,7 @@ graph LR
     t --> t_dlg["test_dialog_busy.py<br>ネイティブダイアログの排他 (_dialog_lock)"]
     t --> t_ffb["test_ffmpeg_binary.py<br>PATH の ffmpeg / ffprobe をアプリの PCM 変換と ffprobe の読み取りで確かめる<br>(EXPECT_FFMPEG_DIR で同梱バイナリを指定)"]
     t --> t_rwf["test_release_workflow.py<br>release.yaml が配布物に入った ffmpeg / ffprobe に test_ffmpeg_binary.py を通すこと、<br>書き込めるのは create-release だけでそこでは Python を動かさないこと、更新用の署名鍵を持つジョブは<br>読み取り権限だけでハッシュで固定した yt-dlp だけを入れること、Developer ID の署名 ID を<br>codesign の直前に取り込み、codesign の終わりに消すこと、リリースのジョブがパッケージを<br>requirements/*.txt からだけ入れ、ビルドの道具を SHA256 を照合してから入れること、<br>requirements/release.txt が pyproject.toml を満たすこと、各 requirements/*.txt を自分の固定値を制約にして解き直すと、<br>ちょうどそのファイルが固定しているパッケージに、同じ環境マーカーでなること<br>(py-analyze-common の analyze_common.testing.release_workflow を動かす)"]
-    t --> t_tpl["test_third_party_licenses.py<br>THIRD_PARTY_LICENSES.txt が書く OS ごとの ffmpeg のライセンスと macOS のビルドのソースの在りか、<br>macOS のビルドがリンクするライブラリーの項目、そこが指すライセンスの全文と、<br>それを同梱する spec / installer.iss (analyze_common.testing.third_party_licenses を動かす)、spec が build_assets/ffmpeg.json を THIRD_PARTY_LICENSES.txt と同じ階層に同梱すること"]
+    t --> t_tpl["test_third_party_licenses.py<br>THIRD_PARTY_LICENSES.txt が書く OS ごとの ffmpeg のライセンスと macOS のビルドのソースの在りか、<br>macOS のビルドがリンクするライブラリーの項目、そこが指すライセンスの全文と、<br>それを同梱する spec / installer.iss (analyze_common.testing.third_party_licenses を動かす)、spec が build_assets/ffmpeg.json を THIRD_PARTY_LICENSES.txt と同じ階層に同梱すること、<br>macOS では libopus と dav1d の項目が指す ffmpeg-NOTICES.txt も同梱すること"]
     t --> t_font["test_chart_font.py<br>スクリプトが自分でフォントを名指ししないこと (analyze_common.testing.chart_font を動かす)"]
     t --> t_ejs["test_yt_dlp_ejs.py<br>入っている yt-dlp-ejs の版 (major.minor) とスクリプトのハッシュが、<br>入っている yt-dlp の受け付けるものであること (analyze_common.testing.yt_dlp_ejs を動かす)"]
     t --> t_fe["test_frontend.py<br>Playwright の headless Chromium の runner"]
@@ -167,7 +167,7 @@ graph LR
     root --> ba_pin["build_assets/ffmpeg.json<br>OS ごとに同梱する ffmpeg / ffprobe の系列と、macOS のビルドの URL と SHA256<br>(spec が THIRD_PARTY_LICENSES.txt と同じ階層に同梱し、THIRD_PARTY_LICENSES.txt はこれで macOS のビルドのリリースを指す)"]
     root --> ba_sum["build_assets/checksums.json<br>同梱する uPlot のファイルの版と SHA256"]
     root --> ba_icon["build_assets/icon_draft.svg<br>icon.ico / icon.png / icon.iconset の元 (PYTHONPATH=vendor/py-analyze-common/src python -m analyze_common.icons build_assets)"]
-    root --> ba["build_assets/bin/<br>ffmpeg, ffprobe, deno (git で追跡しない)"]
+    root --> ba["build_assets/bin/<br>ffmpeg, ffprobe, deno と、build_assets/ffmpeg.json が指すときは macOS の ffmpeg-NOTICES.txt (git で追跡しない)"]
 ```
 
 ## データの流れ
@@ -775,7 +775,7 @@ flowchart TD
 
 ### バンドルの構成
 
-Windows のバンドル (`analyze-spectrum.spec`)。macOS では同じファイルが `dist/Spectrum Analyzer.app` にあり、バイナリは `Contents/Frameworks/bin` にある。
+Windows のバンドル (`analyze-spectrum.spec`)。macOS では同じファイルが `dist/Spectrum Analyzer.app` にあり、バイナリは `Contents/Frameworks/bin` にある。`build_assets/ffmpeg.json` がリリースの表示を指すときは、`THIRD_PARTY_LICENSES.txt` と同じ階層に `ffmpeg-NOTICES.txt` もある。
 
 ```mermaid
 graph LR
@@ -815,6 +815,7 @@ graph LR
     internal --> ba["build_assets/"]
     ba --> ba_icon["icon.ico"]
     internal --> tpl["THIRD_PARTY_LICENSES.txt"]
+    internal --> pin["ffmpeg.json"]
     internal --> runtime["Python ランタイム + 依存"]
 ```
 
@@ -834,7 +835,7 @@ graph LR
 - `yt-dlp` — Python ライブラリとして同梱する (PyInstaller が自動で含める)
 - `yt-dlp-ejs` — yt-dlp が deno で動かす、YouTube のチャレンジを解くスクリプト。yt-dlp の `pin` extra の版に固定する。yt-dlp 自身の PyInstaller フック (`yt_dlp/__pyinstaller/hook-yt_dlp.py`) がその `.js` ファイルを同梱する。これが無いと yt-dlp は `n challenge solving failed: Some formats may be missing` と警告する。`tests/test_yt_dlp_ejs.py` は、その版かスクリプトが、入っている yt-dlp の受け付けるものでないときに失敗し、Dependabot は yt-dlp と yt-dlp-ejs を 1 つのプルリクエストで動かす (`.github/dependabot.yml` の `yt-dlp` グループ)
 - `certifi` — 自動更新の HTTPS 接続が使う CA 証明書 (`gui` extra。frozen の macOS アプリでは、同梱の OpenSSL が指す CA のパスが利用者の Mac に存在しない)。PyInstaller は certifi が無くても警告だけで先へ進むので、py-analyze-common の `analyze_common/build.py` の `check_prerequisites()` (`build.py` が動かす) が、certifi を import できないときにビルドを止める
-- ffmpeg, ffprobe, deno — `build_assets/bin/` から同梱する
+- ffmpeg, ffprobe, deno — `build_assets/bin/` から同梱する。macOS では、`build_assets/ffmpeg.json` がリリースの `NOTICES.txt` (ffmpeg / ffprobe に組み込んだ libopus と dav1d のソースファイルの著作権表示) を指すときは `build_assets/bin/ffmpeg-NOTICES.txt` も、spec が `THIRD_PARTY_LICENSES.txt` と同じ階層に同梱する
 - `py-analyze-common` — git submodule (`vendor/py-analyze-common`)。OS の検出、subprocess の kwargs、ダークモードの検出、ffmpeg / ffprobe のラッパー、yt-dlp でのダウンロード、JSON のサニタイズ、自動更新、テーマと言語の保存を提供する。pyproject.toml には載せず、`sys.path` 注入で使う
 
 ## セキュリティ
@@ -944,7 +945,7 @@ numpy に読み込み、scipy.signal.welch で処理する。メモリの制約�
 | `tests/test_dialog_busy.py` | unit | ネイティブダイアログの排他 (`_dialog_lock`) |
 | `tests/test_ffmpeg_binary.py` | integration | PATH の ffmpeg / ffprobe をアプリの PCM 変換と ffprobe の読み取りで確かめる (`EXPECT_FFMPEG_DIR` で同梱バイナリを指定) |
 | `tests/test_release_workflow.py` | unit | `.github/workflows/release.yaml` が配布物に入った ffmpeg / ffprobe に `tests/test_ffmpeg_binary.py` を通すこと、書き込めるのは `create-release` だけでそこでは Python を動かさないこと、更新用の署名鍵を持つジョブは読み取り権限だけでハッシュで固定した yt-dlp だけを入れること、Developer ID の署名 ID を codesign の直前に取り込み、codesign の終わりに消すこと、リリースのジョブがパッケージを `requirements/*.txt` からだけ入れ、Inno Setup と create-dmg を SHA-256 を照合してから入れること、`requirements/release.txt` が `pyproject.toml` を満たすこと、各 `requirements/*.txt` を自分の固定値を制約にして解き直すと、ちょうどそのファイルが固定しているパッケージに、同じ環境マーカー (どの OS で入れるかの条件) でなること (テストは py-analyze-common の `analyze_common.testing.release_workflow`) |
-| `tests/test_third_party_licenses.py` | unit | `THIRD_PARTY_LICENSES.txt` が書く OS ごとの ffmpeg のライセンスと macOS のビルドのソースの在りか、macOS のビルドがリンクするライブラリーの項目、そこが指すライセンスの全文と、それを同梱する spec / `installer.iss` (`analyze_common.testing.third_party_licenses`) |
+| `tests/test_third_party_licenses.py` | unit | `THIRD_PARTY_LICENSES.txt` が書く OS ごとの ffmpeg のライセンスと macOS のビルドのソースの在りか、macOS のビルドがリンクするライブラリーの項目、そこが指すライセンスの全文と、それを同梱する spec / `installer.iss` (`analyze_common.testing.third_party_licenses`)、spec が `build_assets/ffmpeg.json` を `THIRD_PARTY_LICENSES.txt` と同じ階層に同梱すること、macOS では libopus と dav1d の項目が指す `ffmpeg-NOTICES.txt` も同梱すること |
 | `tests/test_chart_font.py` | unit | スクリプトが自分でフォントを名指ししないことと、スクリプトが `CHART_FONT_FAMILY` を使うこと (`analyze_common.testing.chart_font`) |
 | `tests/test_yt_dlp_ejs.py` | unit | 入っている yt-dlp-ejs の版 (major.minor) とスクリプトのハッシュが、入っている yt-dlp の受け付けるものであること (`analyze_common.testing.yt_dlp_ejs`) |
 | `tests/test_frontend.py` | end-to-end (e2e) | Playwright headless Chromium runner。実際の `frontend/index.html` で更新の確認・承認・失敗・設定の保存と、テーマと言語の保存・次の起動での復元を通す。`h1` の色、結果のタイトル行、最初の Tab、集計表の幅、長いトラック名、ステータス行も確かめる |

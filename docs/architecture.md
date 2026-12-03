@@ -143,7 +143,7 @@ graph LR
     t --> t_dlg["test_dialog_busy.py<br>mutual exclusion of native dialogs (_dialog_lock)"]
     t --> t_ffb["test_ffmpeg_binary.py<br>checks the ffmpeg / ffprobe on PATH with the app's PCM conversion and ffprobe reading<br>(EXPECT_FFMPEG_DIR selects the bundled binaries)"]
     t --> t_rwf["test_release_workflow.py<br>that release.yaml runs test_ffmpeg_binary.py on the ffmpeg / ffprobe in the distributed files,<br>that only create-release can write and it runs no Python, that the job holding the update signing key<br>has a read-only token and installs only the hash-pinned yt-dlp, that the Developer ID identity<br>is imported right before codesign and deleted when codesign ends, that the release jobs install<br>packages only from requirements/*.txt and build tools only after a SHA256 check,<br>that requirements/release.txt satisfies pyproject.toml, and that every requirements/*.txt resolves, with its own pins as constraints,<br>to exactly the packages it pins under the same environment markers<br>(runs py-analyze-common's analyze_common.testing.release_workflow)"]
-    t --> t_tpl["test_third_party_licenses.py<br>the license of each platform's ffmpeg and where the source of the macOS build is, as THIRD_PARTY_LICENSES.txt states them,<br>the entries of the libraries the macOS build links, the license texts it points at,<br>and the spec / installer.iss that bundle them (runs analyze_common.testing.third_party_licenses), and that the spec bundles build_assets/ffmpeg.json next to the notice"]
+    t --> t_tpl["test_third_party_licenses.py<br>the license of each platform's ffmpeg and where the source of the macOS build is, as THIRD_PARTY_LICENSES.txt states them,<br>the entries of the libraries the macOS build links, the license texts it points at,<br>and the spec / installer.iss that bundle them (runs analyze_common.testing.third_party_licenses), and that the spec bundles build_assets/ffmpeg.json next to the notice,<br>and on macOS ffmpeg-NOTICES.txt, which the libopus and dav1d entries point at"]
     t --> t_font["test_chart_font.py<br>no script names a font of its own (runs analyze_common.testing.chart_font)"]
     t --> t_ejs["test_yt_dlp_ejs.py<br>the installed yt-dlp-ejs has the version (major.minor) and script hashes<br>the installed yt-dlp accepts (runs analyze_common.testing.yt_dlp_ejs)"]
     t --> t_fe["test_frontend.py<br>the Playwright headless Chromium runner"]
@@ -167,7 +167,7 @@ graph LR
     root --> ba_pin["build_assets/ffmpeg.json<br>the series of the ffmpeg / ffprobe each OS bundles, and the URL and SHA256 of the macOS builds<br>(the spec bundles it next to THIRD_PARTY_LICENSES.txt, which names the macOS build's release by it)"]
     root --> ba_sum["build_assets/checksums.json<br>the version and SHA256 of the bundled uPlot files"]
     root --> ba_icon["build_assets/icon_draft.svg<br>the source of icon.ico / icon.png / icon.iconset (PYTHONPATH=vendor/py-analyze-common/src python -m analyze_common.icons build_assets)"]
-    root --> ba["build_assets/bin/<br>ffmpeg, ffprobe, deno (not tracked by git)"]
+    root --> ba["build_assets/bin/<br>ffmpeg, ffprobe, deno, and on macOS ffmpeg-NOTICES.txt when build_assets/ffmpeg.json names it (not tracked by git)"]
 ```
 
 ## Data flow
@@ -775,7 +775,7 @@ flowchart TD
 
 ### Bundle structure
 
-The Windows bundle (`analyze-spectrum.spec`). On macOS the same files are in `dist/Spectrum Analyzer.app`, with the binaries in `Contents/Frameworks/bin`.
+The Windows bundle (`analyze-spectrum.spec`). On macOS the same files are in `dist/Spectrum Analyzer.app`, with the binaries in `Contents/Frameworks/bin`, and with `ffmpeg-NOTICES.txt` next to `THIRD_PARTY_LICENSES.txt` when `build_assets/ffmpeg.json` names the release's notices.
 
 ```mermaid
 graph LR
@@ -815,6 +815,7 @@ graph LR
     internal --> ba["build_assets/"]
     ba --> ba_icon["icon.ico"]
     internal --> tpl["THIRD_PARTY_LICENSES.txt"]
+    internal --> pin["ffmpeg.json"]
     internal --> runtime["Python runtime + dependencies"]
 ```
 
@@ -834,7 +835,7 @@ graph LR
 - `yt-dlp` — bundled as a Python library (PyInstaller includes it automatically)
 - `yt-dlp-ejs` — the YouTube challenge solver scripts yt-dlp runs on deno, pinned to the version of yt-dlp's `pin` extra. yt-dlp's own PyInstaller hook (`yt_dlp/__pyinstaller/hook-yt_dlp.py`) bundles their `.js` files; without them yt-dlp warns `n challenge solving failed: Some formats may be missing`; `tests/test_yt_dlp_ejs.py` fails when its version or scripts are not the ones the installed yt-dlp accepts, and Dependabot moves yt-dlp and yt-dlp-ejs in one pull request (the `yt-dlp` group of `.github/dependabot.yml`)
 - `certifi` — the CA certificates that auto-update's HTTPS connections use (`gui` extra. In the frozen macOS app, the CA path that the bundled OpenSSL points at does not exist on the user's Mac). PyInstaller goes ahead with only a warning when certifi is missing, so `check_prerequisites()` of py-analyze-common's `analyze_common/build.py` (which `build.py` runs) stops the build when certifi cannot be imported
-- ffmpeg, ffprobe, deno — bundled from `build_assets/bin/`
+- ffmpeg, ffprobe, deno — bundled from `build_assets/bin/`. On macOS, when `build_assets/ffmpeg.json` names the release's `NOTICES.txt` (the copyright notices of the libopus and dav1d source files built into ffmpeg / ffprobe), `build_assets/bin/ffmpeg-NOTICES.txt` too, which the spec bundles next to `THIRD_PARTY_LICENSES.txt`
 - `py-analyze-common` — git submodule (`vendor/py-analyze-common`). Provides OS detection, subprocess kwargs, dark mode detection, ffmpeg/ffprobe wrappers, yt-dlp download, JSON sanitizing, auto-update, and saving the theme and language. Not listed in pyproject.toml; used through `sys.path` injection
 
 ## Security
@@ -944,7 +945,7 @@ The single source of truth is `SCHEMA_VERSION` (an integer) in `src/analyze_spec
 | `tests/test_dialog_busy.py` | unit | Mutual exclusion of native dialogs (`_dialog_lock`) |
 | `tests/test_ffmpeg_binary.py` | integration | Checks the ffmpeg / ffprobe on PATH with the app's PCM conversion and ffprobe reading (`EXPECT_FFMPEG_DIR` selects the bundled binaries) |
 | `tests/test_release_workflow.py` | unit | That `.github/workflows/release.yaml` runs `tests/test_ffmpeg_binary.py` on the ffmpeg / ffprobe in the distributed files, that only `create-release` can write and it runs no Python, that the job holding the update signing key has a read-only token and installs only the hash-pinned yt-dlp, that the Developer ID identity is imported right before codesign and deleted when codesign ends, that the release jobs install packages only from `requirements/*.txt` and Inno Setup / create-dmg only after a SHA-256 check, that `requirements/release.txt` satisfies `pyproject.toml`, and that every `requirements/*.txt` resolves, with its own pins as constraints, to exactly the packages it pins under the same environment markers (the tests are py-analyze-common's `analyze_common.testing.release_workflow`) |
-| `tests/test_third_party_licenses.py` | unit | The license of each platform's ffmpeg and where the source of the macOS build is, as `THIRD_PARTY_LICENSES.txt` states them, the entries of the libraries the macOS build links, the license texts it points at, and the spec / `installer.iss` that bundle them (`analyze_common.testing.third_party_licenses`) |
+| `tests/test_third_party_licenses.py` | unit | The license of each platform's ffmpeg and where the source of the macOS build is, as `THIRD_PARTY_LICENSES.txt` states them, the entries of the libraries the macOS build links, the license texts it points at, and the spec / `installer.iss` that bundle them (`analyze_common.testing.third_party_licenses`), and that the spec bundles `build_assets/ffmpeg.json` next to the notice, and on macOS `ffmpeg-NOTICES.txt`, which the libopus and dav1d entries point at |
 | `tests/test_chart_font.py` | unit | That no script names a font of its own, and that the scripts use `CHART_FONT_FAMILY` (`analyze_common.testing.chart_font`) |
 | `tests/test_yt_dlp_ejs.py` | unit | That the installed yt-dlp-ejs has the version (major.minor) and the script hashes the installed yt-dlp accepts (`analyze_common.testing.yt_dlp_ejs`) |
 | `tests/test_frontend.py` | end-to-end (e2e) | Playwright headless Chromium runner. Runs the update check, approval, failure and settings save, and saving the theme and language and restoring them on the next launch, on the actual `frontend/index.html`, and the `h1` color, the result title row, the first Tab, the summary tables' width, long track labels and the status line |
