@@ -42,6 +42,7 @@ a = Analysis(
         (os.path.join(ROOT, "THIRD_PARTY_LICENSES.txt"), "."),
         (os.path.join(ROOT, "licenses"), "licenses"),
         (os.path.join(ROOT, "build_assets/ffmpeg.json"), "."),
+        *([(os.path.join(ROOT, "build_assets/bin/ffmpeg-NOTICES.txt"), ".")] if IS_MAC and os.path.exists(os.path.join(ROOT, "build_assets/bin/ffmpeg-NOTICES.txt")) else []),
         (os.path.join(ROOT, "build_assets/icon.ico"), "build_assets"),
     ],
     hiddenimports=[
