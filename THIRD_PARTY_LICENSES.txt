@@ -29,9 +29,13 @@ The source code of the Windows build can be obtained from the URLs
 above. The complete corresponding source of the macOS build is the
 source tarballs of the release of
 https://github.com/semnil/ffmpeg-macos-build it was taken from,
-together with the build scripts at that release's tag. The release's
-tag is v<the version "ffmpeg -version" prints>-<build number>, and the
-BUILD-INFO.txt of each release lists the SHA256 of its binaries.
+together with the build scripts at that release's tag. ffmpeg.json
+next to this file names that release: its macos_arm64 entries are the
+URLs of the ffmpeg.zip and ffprobe.zip this app bundles, and the part
+of those URLs after /releases/download/ is the release's tag,
+v<the version "ffmpeg -version" prints>-<build number>. The SHA256
+values there and in the release's BUILD-INFO.txt are those of the
+binaries as released, before this app signs them again.
 
 ----------------------------------------------------------------------
 libopus (in the macOS build of FFmpeg)
