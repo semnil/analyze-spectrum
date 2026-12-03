@@ -245,7 +245,7 @@ graph LR
     root --> r_spec["analyze-spectrum.spec<br>PyInstaller spec"]
     root --> r_iss["installer.iss<br>Inno Setup script"]
     root --> r_tpl["THIRD_PARTY_LICENSES.txt<br>bundled license file"]
-    root --> r_gpl["licenses/<br>full texts of the GNU General Public License (GPL) v2 / v3"]
+    root --> r_gpl["licenses/<br>full texts of the GNU General Public License (GPL) v3, the GNU Lesser General Public License (LGPL) v2.1<br>and the licenses of libopus and dav1d"]
     root --> ba["build_assets/"]
     ba --> ba_pin["ffmpeg.json<br>pinned ffmpeg / ffprobe builds"]
     ba --> ba_sum["checksums.json<br>SHA256 of the uPlot files"]
@@ -272,4 +272,4 @@ graph LR
 
 ## License
 
-See [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) for bundled third-party software licenses. `licenses/` holds the full texts of the GPL v2 / v3 that file points at.
+See [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) for bundled third-party software licenses. `licenses/` holds the full texts of the GPL v3, the LGPL v2.1 and the licenses of libopus and dav1d that file points at.

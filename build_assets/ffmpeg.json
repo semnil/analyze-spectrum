@@ -2,12 +2,12 @@
   "macos_arm64": {
     "series": "9.1",
     "ffmpeg": {
-      "url": "https://www.osxexperts.net/ffmpeg91arm.zip",
-      "sha256": "f3cc9de031a39020b7285a62667b951949a0377483b7cbf708c7126234fda34f"
+      "url": "https://github.com/semnil/ffmpeg-macos-build/releases/download/v9.1-1/ffmpeg.zip",
+      "sha256": "3e74ddb8b594f58d97c2e9eb8353c66a50ea1f3dc7bf4991e4c173fc199e9e7a"
     },
     "ffprobe": {
-      "url": "https://www.osxexperts.net/ffprobe91arm.zip",
-      "sha256": "a663dbfafcd144f441834bc4af50077ccb969b635775612e5eddb6574f2caed0"
+      "url": "https://github.com/semnil/ffmpeg-macos-build/releases/download/v9.1-1/ffprobe.zip",
+      "sha256": "bc1375fff2ef5bc9c01c5e8190bb1093b4de1a5ce8caa5bb82ae1fc9ce681a32"
     }
   },
   "windows_x64": {

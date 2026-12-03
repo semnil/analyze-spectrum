@@ -1,13 +1,14 @@
 name: ffmpeg watch
 run-name: ffmpeg watch 🔭
 
-# Turns a new osxexperts.net ffmpeg build, or a newer series for Windows on BtbN/FFmpeg-Builds, into a patch release,
-# merging its own pull requests without review.
+# Turns a new release of semnil/ffmpeg-macos-build, or a newer series for Windows on BtbN/FFmpeg-Builds, into a patch
+# release, merging its own pull requests without review.
 #
-# detect compares build_assets/ffmpeg.json with the osxexperts.net page and the latest release of BtbN/FFmpeg-Builds
-# (analyze_common.ffmpeg_release). macOS takes the page's Apple Silicon builds, checked against the page's SHA256;
-# Windows takes the page's series when that release has its win64 gpl build, and until then the newest series it has from
-# Windows' own up to the page's, which the detect step reports as a warning. When the pin changes, detect keeps the new pin as an artifact.
+# detect compares build_assets/ffmpeg.json with the latest releases of semnil/ffmpeg-macos-build and BtbN/FFmpeg-Builds
+# (analyze_common.ffmpeg_release, through the GitHub API). macOS takes the builds of the semnil/ffmpeg-macos-build
+# release, each zip checked against the SHA256 the release publishes for it;
+# Windows takes that release's series when BtbN's has its win64 gpl build, and until then the newest series it has from
+# Windows' own up to the release's, which the detect step reports as a warning. When the pin changes, detect keeps the new pin as an artifact.
 # It also decides on a patch release: when __version__ equals the latest vX.Y.Z tag and either the pin changes now
 # or the pin on master already differs from the one that tag released: the pin file at the tag, or, for a tag without
 # it, the pin file as the first commit after the tag added it.
@@ -110,7 +111,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e .
 
-      - name: Compare the Pin with osxexperts.net and BtbN 🔭
+      - name: Compare the Pin with semnil/ffmpeg-macos-build and BtbN 🔭
         id: detect
         timeout-minutes: 10
         env:
@@ -423,7 +424,7 @@ jobs:
             diff=$(git diff -- "${pin_file}")
             fence=$(printf '\140\140\140')
             body=$(printf '%s\n\n%sdiff\n%s\n%s\n\n%s\n' \
-              "Update the bundled ffmpeg / ffprobe to the Apple Silicon build of ${SERIES} on osxexperts.net and the ${WINDOWS_SERIES} series of BtbN/FFmpeg-Builds.${windows_note} The macOS files are checked against the SHA256 on the page when they change, and the files fetched on both OSes passed tests/test_ffmpeg_binary.py." \
+              "Update the bundled ffmpeg / ffprobe to the Apple Silicon build of ${SERIES} from semnil/ffmpeg-macos-build and the ${WINDOWS_SERIES} series of BtbN/FFmpeg-Builds.${windows_note} The macOS zips are checked against the SHA256 the release publishes when they change, and the files fetched on both OSes passed tests/test_ffmpeg_binary.py." \
               "${fence}" "${diff}" "${fence}" "${run_url}")
             land "${branch}" "build: update the bundled ffmpeg to ${bundled}" "${body}" "${pin_file}"
           fi

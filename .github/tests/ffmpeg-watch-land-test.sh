@@ -584,7 +584,7 @@ else
 fi
 
 check_texts "a pin with one series for both OSes names it once" "build: update the bundled ffmpeg to 9.0" \
-  "the Apple Silicon build of 9.0 on osxexperts.net and the 9.0 series of BtbN/FFmpeg-Builds." "Windows bundles" \
+  "the Apple Silicon build of 9.0 from semnil/ffmpeg-macos-build and the 9.0 series of BtbN/FFmpeg-Builds." "Windows bundles" \
   "Patch release that bundles ffmpeg 9.0. "
 
 run_land true true "" SERIES=9.1 WINDOWS_SERIES=9.0
