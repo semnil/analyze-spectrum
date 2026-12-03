@@ -1,0 +1,44 @@
+name: ffmpeg build dispatch
+run-name: ffmpeg build dispatch 📨
+
+# Starts the upstream check of semnil/ffmpeg-macos-build, which builds macOS ffmpeg and ffprobe from source: every day,
+# this sends that repository the repository_dispatch event check-upstream, and its upstream.yml checks for FFmpeg,
+# libopus and dav1d releases newer than its sources.json and opens a pull request for them (what that pull request needs
+# before it merges is in that repository's upstream.yml). ffmpeg-macos-build has no schedule of its own because GitHub
+# disables the scheduled workflows of a public repository after 60 days without activity, which that repository can go
+# without; this repository and the other analyze app both send the event, at different times, and ffmpeg-macos-build
+# runs one check at a time.
+#
+# The event is sent with a token of the GitHub App of ffmpeg-watch.yml (client ID FFMPEG_WATCH_APP_CLIENT_ID, private
+# key FFMPEG_WATCH_APP_PRIVATE_KEY), limited to ffmpeg-macos-build and to the Contents permission the dispatches
+# endpoint needs; the App has to be installed on that repository.
+on:
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  dispatch:
+    name: Dispatch check-upstream to ffmpeg-macos-build 📨
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Create the App's Token for ffmpeg-macos-build 🔑
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.FFMPEG_WATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FFMPEG_WATCH_APP_PRIVATE_KEY }}
+          owner: semnil
+          repositories: ffmpeg-macos-build
+          permission-contents: write
+      - name: Dispatch 📨
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: gh api --method POST repos/semnil/ffmpeg-macos-build/dispatches -f event_type=check-upstream
