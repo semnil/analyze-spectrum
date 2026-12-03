@@ -93,7 +93,7 @@ graph LR
     wf --> wf_ci["ci.yaml<br>PR / push<br>runs pytest with the coverage of the Python package and of frontend/*.js and uploads both to Codecov<br>caches the apt package files and the Playwright browsers, saved only by the runs that are not PRs"]
     wf --> wf_rel["release.yaml<br>v* tag / workflow_dispatch on a tag"]
     wf --> wf_tag["tag-release.yml<br>after CI succeeds on a push to master, or on a workflow_dispatch given a commit: if it is a version bump, tags that commit and starts release.yaml"]
-    wf --> wf_ffw["ffmpeg-watch.yml<br>daily, detects a new ffmpeg on osxexperts.net or a newer series for Windows on BtbN/FFmpeg-Builds, and creates PRs for the pinned-value update and the version bump<br>with a GitHub App's token and merges them without review<br>when detect cannot connect, dispatches itself to run detect again on another runner, up to 3 attempts"]
+    wf --> wf_ffw["ffmpeg-watch.yml<br>daily, detects a new release of semnil/ffmpeg-macos-build or a newer series for Windows on BtbN/FFmpeg-Builds, and creates PRs for the pinned-value update and the version bump<br>with a GitHub App's token and merges them without review<br>when detect cannot connect, dispatches itself to run detect again on another runner, up to 3 attempts"]
     wf --> wf_fbd["ffmpeg-build-dispatch.yml<br>daily, sends semnil/ffmpeg-macos-build the repository_dispatch event check-upstream with the GitHub App's token,<br>which starts its check for FFmpeg, libopus and dav1d releases newer than its sources.json (that repository has no schedule of its own)"]
     wf --> wf_chk["workflow-checks.yml<br>on every PR, checks the SHA pinning of uses: and the same-repository reference rules"]
     wf --> wf_chkt["workflow-checks-test.yml<br>runs the check's fixture tests, and the tests of dependabot-auto-merge.yml's<br>trigger, conditions and auto-merge decision, tag-release.yml's tag stage and ffmpeg-watch.yml's land stage and retry of detect"]
@@ -143,7 +143,7 @@ graph LR
     t --> t_dlg["test_dialog_busy.py<br>mutual exclusion of native dialogs (_dialog_lock)"]
     t --> t_ffb["test_ffmpeg_binary.py<br>checks the ffmpeg / ffprobe on PATH with the app's PCM conversion and ffprobe reading<br>(EXPECT_FFMPEG_DIR selects the bundled binaries)"]
     t --> t_rwf["test_release_workflow.py<br>that release.yaml runs test_ffmpeg_binary.py on the ffmpeg / ffprobe in the distributed files,<br>that only create-release can write and it runs no Python, that the job holding the update signing key<br>has a read-only token and installs only the hash-pinned yt-dlp, that the Developer ID identity<br>is imported right before codesign and deleted when codesign ends, that the release jobs install<br>packages only from requirements/*.txt and build tools only after a SHA256 check,<br>that requirements/release.txt satisfies pyproject.toml, and that every requirements/*.txt resolves, with its own pins as constraints,<br>to exactly the packages it pins under the same environment markers<br>(runs py-analyze-common's analyze_common.testing.release_workflow)"]
-    t --> t_tpl["test_third_party_licenses.py<br>the full GPL texts that THIRD_PARTY_LICENSES.txt points at,<br>and the spec / installer.iss that bundle them (runs analyze_common.testing.third_party_licenses)"]
+    t --> t_tpl["test_third_party_licenses.py<br>the license of each platform's ffmpeg and where the source of the macOS build is, as THIRD_PARTY_LICENSES.txt states them,<br>the entries of the libraries the macOS build links, the license texts it points at,<br>and the spec / installer.iss that bundle them (runs analyze_common.testing.third_party_licenses), and that the spec bundles build_assets/ffmpeg.json next to the notice"]
     t --> t_font["test_chart_font.py<br>no script names a font of its own (runs analyze_common.testing.chart_font)"]
     t --> t_ejs["test_yt_dlp_ejs.py<br>the installed yt-dlp-ejs has the version (major.minor) and script hashes<br>the installed yt-dlp accepts (runs analyze_common.testing.yt_dlp_ejs)"]
     t --> t_fe["test_frontend.py<br>the Playwright headless Chromium runner"]
@@ -163,8 +163,8 @@ graph LR
     root --> r_spec["analyze-spectrum.spec"]
     root --> r_iss["installer.iss"]
     root --> r_lic["THIRD_PARTY_LICENSES.txt"]
-    root --> r_gpl["licenses/<br>the full texts of GPL v2 / v3 (pointed at by the FFmpeg section of THIRD_PARTY_LICENSES.txt.<br>The spec bundles them at the same level)"]
-    root --> ba_pin["build_assets/ffmpeg.json<br>the series of the ffmpeg / ffprobe each OS bundles, and the URL and SHA256 of the macOS builds"]
+    root --> r_gpl["licenses/<br>the full texts of GPL v3, LGPL v2.1 and the licenses of libopus and dav1d (pointed at by THIRD_PARTY_LICENSES.txt.<br>The spec bundles them at the same level)"]
+    root --> ba_pin["build_assets/ffmpeg.json<br>the series of the ffmpeg / ffprobe each OS bundles, and the URL and SHA256 of the macOS builds<br>(the spec bundles it next to THIRD_PARTY_LICENSES.txt, which names the macOS build's release by it)"]
     root --> ba_sum["build_assets/checksums.json<br>the version and SHA256 of the bundled uPlot files"]
     root --> ba_icon["build_assets/icon_draft.svg<br>the source of icon.ico / icon.png / icon.iconset (PYTHONPATH=vendor/py-analyze-common/src python -m analyze_common.icons build_assets)"]
     root --> ba["build_assets/bin/<br>ffmpeg, ffprobe, deno (not tracked by git)"]
@@ -752,7 +752,7 @@ flowchart TD
     DL_ASSETS["Download assets"]
 
     DL_ASSETS --> DENO["deno<br>(GitHub Releases)"]
-    DL_ASSETS --> FFMPEG["ffmpeg / ffprobe<br>Windows: BtbN/FFmpeg-Builds<br>macOS: osxexperts.net, with a SHA-256 check"]
+    DL_ASSETS --> FFMPEG["ffmpeg / ffprobe<br>Windows: BtbN/FFmpeg-Builds<br>macOS: semnil/ffmpeg-macos-build, with a SHA-256 check"]
     DL_ASSETS --> UPLOT["uPlot JavaScript / CSS<br>(jsDelivr)"]
 
     BUILD --> DL_ASSETS
@@ -808,8 +808,10 @@ graph LR
     web --> web_boot["boot.js"]
     web --> web_ui["ui.js"]
     internal --> lic["licenses/"]
-    lic --> lic_2["GPL-2.0.txt"]
     lic --> lic_3["GPL-3.0.txt"]
+    lic --> lic_lgpl["LGPL-2.1.txt"]
+    lic --> lic_opus["opus.txt"]
+    lic --> lic_dav1d["dav1d.txt"]
     internal --> ba["build_assets/"]
     ba --> ba_icon["icon.ico"]
     internal --> tpl["THIRD_PARTY_LICENSES.txt"]
@@ -942,7 +944,7 @@ The single source of truth is `SCHEMA_VERSION` (an integer) in `src/analyze_spec
 | `tests/test_dialog_busy.py` | unit | Mutual exclusion of native dialogs (`_dialog_lock`) |
 | `tests/test_ffmpeg_binary.py` | integration | Checks the ffmpeg / ffprobe on PATH with the app's PCM conversion and ffprobe reading (`EXPECT_FFMPEG_DIR` selects the bundled binaries) |
 | `tests/test_release_workflow.py` | unit | That `.github/workflows/release.yaml` runs `tests/test_ffmpeg_binary.py` on the ffmpeg / ffprobe in the distributed files, that only `create-release` can write and it runs no Python, that the job holding the update signing key has a read-only token and installs only the hash-pinned yt-dlp, that the Developer ID identity is imported right before codesign and deleted when codesign ends, that the release jobs install packages only from `requirements/*.txt` and Inno Setup / create-dmg only after a SHA-256 check, that `requirements/release.txt` satisfies `pyproject.toml`, and that every `requirements/*.txt` resolves, with its own pins as constraints, to exactly the packages it pins under the same environment markers (the tests are py-analyze-common's `analyze_common.testing.release_workflow`) |
-| `tests/test_third_party_licenses.py` | unit | The full GNU General Public License (GPL) texts that `THIRD_PARTY_LICENSES.txt` points at, and the spec / `installer.iss` that bundle them (`analyze_common.testing.third_party_licenses`) |
+| `tests/test_third_party_licenses.py` | unit | The license of each platform's ffmpeg and where the source of the macOS build is, as `THIRD_PARTY_LICENSES.txt` states them, the entries of the libraries the macOS build links, the license texts it points at, and the spec / `installer.iss` that bundle them (`analyze_common.testing.third_party_licenses`) |
 | `tests/test_chart_font.py` | unit | That no script names a font of its own, and that the scripts use `CHART_FONT_FAMILY` (`analyze_common.testing.chart_font`) |
 | `tests/test_yt_dlp_ejs.py` | unit | That the installed yt-dlp-ejs has the version (major.minor) and the script hashes the installed yt-dlp accepts (`analyze_common.testing.yt_dlp_ejs`) |
 | `tests/test_frontend.py` | end-to-end (e2e) | Playwright headless Chromium runner. Runs the update check, approval, failure and settings save, and saving the theme and language and restoring them on the next launch, on the actual `frontend/index.html`, and the `h1` color, the result title row, the first Tab, the summary tables' width, long track labels and the status line |

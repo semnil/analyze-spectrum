@@ -8,24 +8,50 @@ FFmpeg / FFprobe
 ----------------------------------------------------------------------
 License: Windows: GNU General Public License v3.0 or later
                   (GPL-3.0-or-later)
-         macOS:   GNU General Public License v2.0 or later
-                  (GPL-2.0-or-later)
+         macOS:   GNU Lesser General Public License v2.1 or later
+                  (LGPL-2.1-or-later)
 Website: https://ffmpeg.org/
 Source:  https://github.com/FFmpeg/FFmpeg
 Builds:  Windows: https://github.com/BtbN/FFmpeg-Builds (gpl variant)
-         macOS:   https://www.osxexperts.net/
+         macOS:   https://github.com/semnil/ffmpeg-macos-build
 
 FFmpeg is free software. The Windows build contains GPL components
 (libx264, libx265) and is licensed under the GPL version 3 or later.
 The full text of the GPL version 3 is in licenses/GPL-3.0.txt next to
 this file, and at https://www.gnu.org/licenses/gpl-3.0.html
-The macOS build contains GPL components (libx264, libx265) and is
-licensed under the GPL version 2 or later. The full text of the GPL
-version 2 is in licenses/GPL-2.0.txt next to this file, and at
-https://www.gnu.org/licenses/gpl-2.0.html
+The macOS build contains no GPL components and is licensed under the
+LGPL version 2.1 or later. The full text of the LGPL version 2.1 is in
+licenses/LGPL-2.1.txt next to this file, and at
+https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+The macOS build also contains libopus and dav1d (their entries below).
 
-The source code for the version of FFmpeg included in this distribution
-can be obtained from the URLs above.
+The source code of the Windows build can be obtained from the URLs
+above. The complete corresponding source of the macOS build is the
+source tarballs of the release of
+https://github.com/semnil/ffmpeg-macos-build it was taken from,
+together with the build scripts at that release's tag. ffmpeg.json
+next to this file names that release: its macos_arm64 entries are the
+URLs of the ffmpeg.zip and ffprobe.zip this app bundles, and the part
+of those URLs after /releases/download/ is the release's tag,
+v<the version "ffmpeg -version" prints>-<build number>. The SHA256
+values there and in the release's BUILD-INFO.txt are those of the
+binaries as released, before this app signs them again.
+
+----------------------------------------------------------------------
+libopus (in the macOS build of FFmpeg)
+----------------------------------------------------------------------
+License: BSD 3-Clause License
+Website: https://opus-codec.org/
+The license, with its copyright notice, is in licenses/opus.txt next
+to this file.
+
+----------------------------------------------------------------------
+dav1d (in the macOS build of FFmpeg)
+----------------------------------------------------------------------
+License: BSD 2-Clause License
+Website: https://code.videolan.org/videolan/dav1d
+The license, with its copyright notice, is in licenses/dav1d.txt next
+to this file.
 
 ----------------------------------------------------------------------
 yt-dlp

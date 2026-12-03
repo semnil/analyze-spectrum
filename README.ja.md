@@ -244,7 +244,7 @@ graph LR
     root --> r_spec["analyze-spectrum.spec<br>PyInstaller の spec"]
     root --> r_iss["installer.iss<br>Inno Setup のスクリプト"]
     root --> r_tpl["THIRD_PARTY_LICENSES.txt<br>同梱するライセンスのファイル"]
-    root --> r_gpl["licenses/<br>GNU General Public License (GPL) v2 / v3 の全文"]
+    root --> r_gpl["licenses/<br>GNU General Public License (GPL) v3、GNU Lesser General Public License (LGPL) v2.1、<br>libopus と dav1d のライセンスの全文"]
     root --> ba["build_assets/"]
     ba --> ba_pin["ffmpeg.json<br>同梱する ffmpeg / ffprobe の固定"]
     ba --> ba_sum["checksums.json<br>uPlot のファイルの SHA256"]
@@ -271,4 +271,4 @@ graph LR
 
 ## ライセンス
 
-同梱するサードパーティソフトウェアのライセンスは [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) を参照。`licenses/` には、そのファイルが指す GPL v2 / v3 の全文がある。
+同梱するサードパーティソフトウェアのライセンスは [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) を参照。`licenses/` には、そのファイルが指す GPL v3、LGPL v2.1、libopus と dav1d のライセンスの全文がある。

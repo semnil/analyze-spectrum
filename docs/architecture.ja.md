@@ -93,7 +93,7 @@ graph LR
     wf --> wf_ci["ci.yaml<br>PR / push<br>Python パッケージと frontend/*.js のカバレッジ付きで pytest を走らせ、両方を Codecov へ送る<br>apt のパッケージファイルと Playwright のブラウザーをキャッシュし、保存するのは PR でない実行だけ"]
     wf --> wf_rel["release.yaml<br>v* タグ / タグを指定した workflow_dispatch"]
     wf --> wf_tag["tag-release.yml<br>master への push の CI が成功した後、またはコミットを指定した workflow_dispatch で: そのコミットが版上げなら、タグを付けて release.yaml を起動する"]
-    wf --> wf_ffw["ffmpeg-watch.yml<br>毎日、osxexperts.net の新しい ffmpeg か、BtbN/FFmpeg-Builds の Windows 向けの新しい系列を検出し、固定値の更新と版上げの PR を<br>GitHub App のトークンで作り、レビューなしでマージする<br>detect が接続できないときは、自分自身を dispatch して別のランナーで detect をやり直す (3 回まで)"]
+    wf --> wf_ffw["ffmpeg-watch.yml<br>毎日、semnil/ffmpeg-macos-build の新しいリリースか、BtbN/FFmpeg-Builds の Windows 向けの新しい系列を検出し、固定値の更新と版上げの PR を<br>GitHub App のトークンで作り、レビューなしでマージする<br>detect が接続できないときは、自分自身を dispatch して別のランナーで detect をやり直す (3 回まで)"]
     wf --> wf_fbd["ffmpeg-build-dispatch.yml<br>毎日、GitHub App のトークンで semnil/ffmpeg-macos-build に repository_dispatch のイベント check-upstream を送り、<br>そのリポジトリの、sources.json より新しい FFmpeg・libopus・dav1d のリリースの確認を起動する (そのリポジトリは自分のスケジュールを持たない)"]
     wf --> wf_chk["workflow-checks.yml<br>すべての PR で、uses: の SHA 固定と、同じリポジトリを参照するときの規則を確かめる"]
     wf --> wf_chkt["workflow-checks-test.yml<br>その検査の fixture テストと、dependabot-auto-merge.yml の<br>トリガー・条件・自動マージの判定、tag-release.yml の tag 段、ffmpeg-watch.yml の land 段と detect のやり直しのテストを走らせる"]
@@ -143,7 +143,7 @@ graph LR
     t --> t_dlg["test_dialog_busy.py<br>ネイティブダイアログの排他 (_dialog_lock)"]
     t --> t_ffb["test_ffmpeg_binary.py<br>PATH の ffmpeg / ffprobe をアプリの PCM 変換と ffprobe の読み取りで確かめる<br>(EXPECT_FFMPEG_DIR で同梱バイナリを指定)"]
     t --> t_rwf["test_release_workflow.py<br>release.yaml が配布物に入った ffmpeg / ffprobe に test_ffmpeg_binary.py を通すこと、<br>書き込めるのは create-release だけでそこでは Python を動かさないこと、更新用の署名鍵を持つジョブは<br>読み取り権限だけでハッシュで固定した yt-dlp だけを入れること、Developer ID の署名 ID を<br>codesign の直前に取り込み、codesign の終わりに消すこと、リリースのジョブがパッケージを<br>requirements/*.txt からだけ入れ、ビルドの道具を SHA256 を照合してから入れること、<br>requirements/release.txt が pyproject.toml を満たすこと、各 requirements/*.txt を自分の固定値を制約にして解き直すと、<br>ちょうどそのファイルが固定しているパッケージに、同じ環境マーカーでなること<br>(py-analyze-common の analyze_common.testing.release_workflow を動かす)"]
-    t --> t_tpl["test_third_party_licenses.py<br>THIRD_PARTY_LICENSES.txt が指す GPL の全文と、<br>それを同梱する spec / installer.iss (analyze_common.testing.third_party_licenses を動かす)"]
+    t --> t_tpl["test_third_party_licenses.py<br>THIRD_PARTY_LICENSES.txt が書く OS ごとの ffmpeg のライセンスと macOS のビルドのソースの在りか、<br>macOS のビルドがリンクするライブラリーの項目、そこが指すライセンスの全文と、<br>それを同梱する spec / installer.iss (analyze_common.testing.third_party_licenses を動かす)、spec が build_assets/ffmpeg.json を THIRD_PARTY_LICENSES.txt と同じ階層に同梱すること"]
     t --> t_font["test_chart_font.py<br>スクリプトが自分でフォントを名指ししないこと (analyze_common.testing.chart_font を動かす)"]
     t --> t_ejs["test_yt_dlp_ejs.py<br>入っている yt-dlp-ejs の版 (major.minor) とスクリプトのハッシュが、<br>入っている yt-dlp の受け付けるものであること (analyze_common.testing.yt_dlp_ejs を動かす)"]
     t --> t_fe["test_frontend.py<br>Playwright の headless Chromium の runner"]
@@ -163,8 +163,8 @@ graph LR
     root --> r_spec["analyze-spectrum.spec"]
     root --> r_iss["installer.iss"]
     root --> r_lic["THIRD_PARTY_LICENSES.txt"]
-    root --> r_gpl["licenses/<br>GPL v2 / v3 の全文 (THIRD_PARTY_LICENSES.txt の FFmpeg の節が指す。<br>spec が同じ階層に同梱する)"]
-    root --> ba_pin["build_assets/ffmpeg.json<br>OS ごとに同梱する ffmpeg / ffprobe の系列と、macOS のビルドの URL と SHA256"]
+    root --> r_gpl["licenses/<br>GPL v3、LGPL v2.1、libopus と dav1d のライセンスの全文 (THIRD_PARTY_LICENSES.txt が指す。<br>spec が同じ階層に同梱する)"]
+    root --> ba_pin["build_assets/ffmpeg.json<br>OS ごとに同梱する ffmpeg / ffprobe の系列と、macOS のビルドの URL と SHA256<br>(spec が THIRD_PARTY_LICENSES.txt と同じ階層に同梱し、THIRD_PARTY_LICENSES.txt はこれで macOS のビルドのリリースを指す)"]
     root --> ba_sum["build_assets/checksums.json<br>同梱する uPlot のファイルの版と SHA256"]
     root --> ba_icon["build_assets/icon_draft.svg<br>icon.ico / icon.png / icon.iconset の元 (PYTHONPATH=vendor/py-analyze-common/src python -m analyze_common.icons build_assets)"]
     root --> ba["build_assets/bin/<br>ffmpeg, ffprobe, deno (git で追跡しない)"]
@@ -752,7 +752,7 @@ flowchart TD
     DL_ASSETS["アセットのダウンロード"]
 
     DL_ASSETS --> DENO["deno<br>(GitHub Releases)"]
-    DL_ASSETS --> FFMPEG["ffmpeg / ffprobe<br>Windows: BtbN/FFmpeg-Builds<br>macOS: osxexperts.net、SHA-256 を照合"]
+    DL_ASSETS --> FFMPEG["ffmpeg / ffprobe<br>Windows: BtbN/FFmpeg-Builds<br>macOS: semnil/ffmpeg-macos-build、SHA-256 を照合"]
     DL_ASSETS --> UPLOT["uPlot の JavaScript / CSS<br>(jsDelivr)"]
 
     BUILD --> DL_ASSETS
@@ -808,8 +808,10 @@ graph LR
     web --> web_boot["boot.js"]
     web --> web_ui["ui.js"]
     internal --> lic["licenses/"]
-    lic --> lic_2["GPL-2.0.txt"]
     lic --> lic_3["GPL-3.0.txt"]
+    lic --> lic_lgpl["LGPL-2.1.txt"]
+    lic --> lic_opus["opus.txt"]
+    lic --> lic_dav1d["dav1d.txt"]
     internal --> ba["build_assets/"]
     ba --> ba_icon["icon.ico"]
     internal --> tpl["THIRD_PARTY_LICENSES.txt"]
@@ -942,7 +944,7 @@ numpy に読み込み、scipy.signal.welch で処理する。メモリの制約�
 | `tests/test_dialog_busy.py` | unit | ネイティブダイアログの排他 (`_dialog_lock`) |
 | `tests/test_ffmpeg_binary.py` | integration | PATH の ffmpeg / ffprobe をアプリの PCM 変換と ffprobe の読み取りで確かめる (`EXPECT_FFMPEG_DIR` で同梱バイナリを指定) |
 | `tests/test_release_workflow.py` | unit | `.github/workflows/release.yaml` が配布物に入った ffmpeg / ffprobe に `tests/test_ffmpeg_binary.py` を通すこと、書き込めるのは `create-release` だけでそこでは Python を動かさないこと、更新用の署名鍵を持つジョブは読み取り権限だけでハッシュで固定した yt-dlp だけを入れること、Developer ID の署名 ID を codesign の直前に取り込み、codesign の終わりに消すこと、リリースのジョブがパッケージを `requirements/*.txt` からだけ入れ、Inno Setup と create-dmg を SHA-256 を照合してから入れること、`requirements/release.txt` が `pyproject.toml` を満たすこと、各 `requirements/*.txt` を自分の固定値を制約にして解き直すと、ちょうどそのファイルが固定しているパッケージに、同じ環境マーカー (どの OS で入れるかの条件) でなること (テストは py-analyze-common の `analyze_common.testing.release_workflow`) |
-| `tests/test_third_party_licenses.py` | unit | `THIRD_PARTY_LICENSES.txt` が指す GNU General Public License (GPL) の全文と、それを同梱する spec / `installer.iss` (`analyze_common.testing.third_party_licenses`) |
+| `tests/test_third_party_licenses.py` | unit | `THIRD_PARTY_LICENSES.txt` が書く OS ごとの ffmpeg のライセンスと macOS のビルドのソースの在りか、macOS のビルドがリンクするライブラリーの項目、そこが指すライセンスの全文と、それを同梱する spec / `installer.iss` (`analyze_common.testing.third_party_licenses`) |
 | `tests/test_chart_font.py` | unit | スクリプトが自分でフォントを名指ししないことと、スクリプトが `CHART_FONT_FAMILY` を使うこと (`analyze_common.testing.chart_font`) |
 | `tests/test_yt_dlp_ejs.py` | unit | 入っている yt-dlp-ejs の版 (major.minor) とスクリプトのハッシュが、入っている yt-dlp の受け付けるものであること (`analyze_common.testing.yt_dlp_ejs`) |
 | `tests/test_frontend.py` | end-to-end (e2e) | Playwright headless Chromium runner。実際の `frontend/index.html` で更新の確認・承認・失敗・設定の保存と、テーマと言語の保存・次の起動での復元を通す。`h1` の色、結果のタイトル行、最初の Tab、集計表の幅、長いトラック名、ステータス行も確かめる |
