@@ -157,8 +157,6 @@ graph LR
     root --> docs["docs/"]
     docs --> docs_arch["architecture.md"]
     docs --> docs_arch_ja["architecture.ja.md"]
-    docs --> docs_dec["decisions/<br>closed decisions: what was chosen, why, and when to decide again;<br>each record is an English .md and a Japanese .ja.md"]
-    docs_dec --> docs_dec_test["testing.md, testing.ja.md<br>the accept queue of the test page's server"]
     docs --> docs_shot["screenshot.png"]
     root --> vend["vendor/py-analyze-common/<br>git submodule (used through sys.path injection)"]
     root --> r_build["build.py<br>py-analyze-common's analyze_common.build with this app's names"]
@@ -633,10 +631,7 @@ That is, long-blocking synchronous work like the following
   extraction run to the end (no progress hook can stop them)
 
 Right after a cancel the user immediately sees "Cancelled.", but background
-processor / network usage remains until the stage finishes. Improving this behavior would
-require implementing cancel propagation to the child processes through `Popen` + `terminate()`,
-and it is not adopted because of the trade-off between complexity and
-when memory is released.
+processor / network usage remains until the stage finishes.
 
 ### Theme
 
@@ -985,6 +980,8 @@ flowchart TD
 `tests/test_frontend.py` starts headless Chromium with Playwright,
 opens `tests/frontend/test_ui.html` through a local HTTP server,
 and reads the result from `window._testResult`.
+That server (`_test_server`) is a single-threaded `HTTPServer` whose `request_queue_size` is Python's
+default (5 on Python 3.12, which CI uses).
 
 `tests/frontend/test_ui.js` mocks fetch and verifies the DOM state directly:
 
