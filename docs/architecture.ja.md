@@ -980,10 +980,8 @@ flowchart TD
 `tests/test_frontend.py` は Playwright で headless Chromium を起動し、
 `tests/frontend/test_ui.html` をローカル HTTP サーバー経由で開いて
 `window._testResult` から合否を読み取る。
-そのサーバー (`_test_server`) は単一スレッドの `HTTPServer` で、accept の待ち列は Python の既定値
-(`request_queue_size`。CI が使う Python 3.12 では 5) のままにしている。`test_ui.html` が読み込む外部スクリプトは 5 つで、
-ページがサーバーへ同時に開く接続は最大 5 本になる。Chromium が 1 つのホストへ同時に開く接続は最大 6 本。
-`test_ui.html` に 6 つ目の外部スクリプトを足すときは、待ち列を大きくする。
+そのサーバー (`_test_server`) は単一スレッドの `HTTPServer` で、`request_queue_size` は Python の既定値
+(CI が使う Python 3.12 では 5) に従う。
 
 `tests/frontend/test_ui.js` は fetch をモックして DOM 状態を直接検証する:
 

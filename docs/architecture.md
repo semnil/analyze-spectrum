@@ -980,10 +980,8 @@ flowchart TD
 `tests/test_frontend.py` starts headless Chromium with Playwright,
 opens `tests/frontend/test_ui.html` through a local HTTP server,
 and reads the result from `window._testResult`.
-That server (`_test_server`) is a single-threaded `HTTPServer` with Python's default accept queue
-(`request_queue_size`: 5 on Python 3.12, which CI uses). `test_ui.html` loads five external scripts,
-so the page opens at most five connections to it at a time; Chromium opens at most six to one host.
-A sixth external script in `test_ui.html` needs a larger queue.
+That server (`_test_server`) is a single-threaded `HTTPServer` whose `request_queue_size` is Python's
+default (5 on Python 3.12, which CI uses).
 
 `tests/frontend/test_ui.js` mocks fetch and verifies the DOM state directly:
 
