@@ -157,8 +157,6 @@ graph LR
     root --> docs["docs/"]
     docs --> docs_arch["architecture.md"]
     docs --> docs_arch_ja["architecture.ja.md"]
-    docs --> docs_dec["decisions/<br>閉じた判断: 何を選んだか、理由、決め直す条件。<br>各記録は英語の .md と日本語の .ja.md"]
-    docs_dec --> docs_dec_test["testing.md, testing.ja.md<br>テスト用ページのサーバーの accept の待ち列"]
     docs --> docs_shot["screenshot.png"]
     root --> vend["vendor/py-analyze-common/<br>git submodule (sys.path 注入で使う)"]
     root --> r_build["build.py<br>py-analyze-common の analyze_common.build をこのアプリの名前で動かす"]
@@ -633,10 +631,7 @@ py-analyze-common の `GuiHandler` (`vendor/py-analyze-common/src/analyze_common
   最後まで走る (止められる進捗フックを持たない)
 
 キャンセル直後のユーザー体感は即座に "キャンセルされました。" だが、バックグラウンドの
-プロセッサー / ネットワーク使用率はステージ完了まで残る。この挙動を改善するには
-子プロセスに `Popen` + `terminate()` を介したキャンセル伝播を実装する
-必要があり、複雑度とメモリ解放タイミングのトレードオフから
-採用していない。
+プロセッサー / ネットワーク使用率はステージ完了まで残る。
 
 ### テーマ
 
@@ -985,6 +980,10 @@ flowchart TD
 `tests/test_frontend.py` は Playwright で headless Chromium を起動し、
 `tests/frontend/test_ui.html` をローカル HTTP サーバー経由で開いて
 `window._testResult` から合否を読み取る。
+そのサーバー (`_test_server`) は単一スレッドの `HTTPServer` で、accept の待ち列は Python の既定値
+(`request_queue_size`。CI が使う Python 3.12 では 5) のままにしている。`test_ui.html` が読み込む外部スクリプトは 5 つで、
+ページがサーバーへ同時に開く接続は最大 5 本になる。Chromium が 1 つのホストへ同時に開く接続は最大 6 本。
+`test_ui.html` に 6 つ目の外部スクリプトを足すときは、待ち列を大きくする。
 
 `tests/frontend/test_ui.js` は fetch をモックして DOM 状態を直接検証する:
 
