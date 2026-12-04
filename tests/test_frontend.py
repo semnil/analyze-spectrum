@@ -603,6 +603,35 @@ class _PageUpdater:
 _UPDATE_LOCKED = ("#url-input", "#browse-btn", "#submit-btn", "#add-btn", "#load-btn", "#settings-toggle")
 
 
+class _UpdateConfirm:
+    """The <dialog class="update-confirm"> the shared update.js shows from
+    semnil/py-analyze-common#81 in place of window.confirm, handed to the same
+    handler as a native dialog: ``message``, ``accept()`` and ``dismiss()``."""
+
+    def __init__(self, message):
+        self.message = message
+        self.accepted = False
+
+    def accept(self):
+        self.accepted = True
+
+    def dismiss(self):
+        self.accepted = False
+
+
+# Asks the handler about each update confirmation dialog and presses the button
+# it picks.
+_ANSWER_UPDATE_CONFIRM_JS = """new MutationObserver(() => {
+  const dialog = document.querySelector("dialog.update-confirm[open]");
+  if (!dialog || dialog.dataset.answered) return;
+  dialog.dataset.answered = "1";
+  const message = dialog.querySelector(".update-confirm-message").textContent;
+  window.answerUpdateConfirm(message).then((accepted) => {
+    dialog.querySelector(accepted ? 'button[value="update"]' : "button:not([value])").click();
+  });
+}).observe(document, {childList: true, subtree: true, attributes: true, attributeFilter: ["open"]});"""
+
+
 @contextlib.contextmanager
 def _update_page(updater, on_dialog, lang="en", prepare=None):
     """The real index.html, served with ``updater`` behind the update endpoints.
@@ -619,6 +648,14 @@ def _update_page(updater, on_dialog, lang="en", prepare=None):
             browser = playwright.chromium.launch(headless=True)
             page = browser.new_context().new_page()
             page.on("dialog", on_dialog)
+
+            def answer(message):
+                dialog = _UpdateConfirm(message)
+                on_dialog(dialog)
+                return dialog.accepted
+
+            page.expose_function("answerUpdateConfirm", answer)
+            page.add_init_script(_ANSWER_UPDATE_CONFIRM_JS)
             if prepare is not None:
                 prepare(page)
             page.goto(f"http://127.0.0.1:{server.server_address[1]}/index.html")
