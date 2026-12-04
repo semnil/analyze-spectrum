@@ -2,12 +2,16 @@
   "macos_arm64": {
     "series": "9.1",
     "ffmpeg": {
-      "url": "https://github.com/semnil/ffmpeg-macos-build/releases/download/v9.1-2/ffmpeg.zip",
-      "sha256": "85a9d7f0c1c3db839baffbc493bcb6c0ef1c7b2cace37feaa9a517c3901f10c7"
+      "url": "https://github.com/semnil/ffmpeg-macos-build/releases/download/v9.1-3/ffmpeg.zip",
+      "sha256": "1e6cfc8330171f18d47cb722cb28336c40e226c5208f922d61d3b3d2ff4c2b2c"
     },
     "ffprobe": {
-      "url": "https://github.com/semnil/ffmpeg-macos-build/releases/download/v9.1-2/ffprobe.zip",
-      "sha256": "1e313f6a4333ba271def7fb87cadcfd721ae0f17f1293589fe06ddb634be9fb3"
+      "url": "https://github.com/semnil/ffmpeg-macos-build/releases/download/v9.1-3/ffprobe.zip",
+      "sha256": "015bb511fb2d501ed640d14b5b1b0acd7f026efc74974ddd97142f186f0b6b0c"
+    },
+    "notices": {
+      "url": "https://github.com/semnil/ffmpeg-macos-build/releases/download/v9.1-3/NOTICES.txt",
+      "sha256": "7d7b4fc320c37fa4394650ae0448fdb37398bb2fb70a4761e1b4f2b75dfeefe1"
     }
   },
   "windows_x64": {
