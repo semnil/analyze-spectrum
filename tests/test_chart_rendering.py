@@ -1,4 +1,4 @@
-"""Render comparison charts and their PNG export with the real browser scripts."""
+"""Render charts and their PNG export with the real browser scripts."""
 
 import base64
 import struct
@@ -361,6 +361,48 @@ def test_marker_labels_take_a_second_row_and_are_left_out_when_they_do_not_fit(m
                 at_title = draw([3100, 3200], [])["Mid-High Detail"]
                 assert [label["text"] for label in at_title["labels"]] == ["HF 3.1kHz"]
                 assert_clear(at_title)
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.skipif(not _HAS_PLAYWRIGHT, reason="playwright not installed")
+@pytest.mark.parametrize("kind", ["single", "compare"])
+def test_png_export_is_the_same_size_at_every_display_scale(kind, monkeypatch):
+    from playwright.sync_api import sync_playwright
+    from analyze_spectrum import gui
+
+    monkeypatch.setattr(gui._updater, "status", lambda: {"supported": False, "launch_check": False})
+    samples = np.random.default_rng(7).normal(0, 0.05, 12000)
+    tracks = [analyze_track(samples, label="Reference"), analyze_track(samples * 2, label="Louder")]
+    data = compare_tracks(tracks).to_dict() if kind == "compare" else tracks[0].to_dict()
+    server = _app_server("analyze_spectrum.gui")
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                sizes = {}
+                for scale in (1, 1.25, 1.5, 1.75, 2):
+                    page = browser.new_page(viewport={"width": 1100, "height": 800}, device_scale_factor=scale, locale="en-US")
+                    page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
+                    page.evaluate("window.analyzeUpdate.ready")
+                    page.evaluate("window.i18n.setLang('en')")
+                    page.evaluate("({data, compare}) => { clearResults(); if (compare) renderCompare(data); else renderSingle(data); }",
+                                  {"data": data, "compare": kind == "compare"})
+                    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+                    charts = page.evaluate("""() => chartCanvasRefs.map(ref => ({
+                        box: _exportSize(ref.canvas), bitmap: {w: ref.canvas.width, h: ref.canvas.height}}))""")
+                    assert len(charts) == (5 if kind == "compare" else 4)
+                    if scale in (1, 2):
+                        # A whole scale cuts no pixel, so the box is the bitmap; a border other than the one in common.css breaks this.
+                        assert all(chart["bitmap"] == {"w": chart["box"]["w"] * scale, "h": chart["box"]["h"] * scale}
+                                   for chart in charts), (scale, charts)
+                    png = base64.b64decode(page.evaluate("data => captureImage(data)", data).split(",", 1)[1])
+                    sizes[scale] = struct.unpack(">II", png[16:24])
+                    page.close()
+                assert set(sizes.values()) == {sizes[1]}, sizes
             finally:
                 browser.close()
     finally:
