@@ -1396,8 +1396,19 @@ function _drawTable(ctx, x0, y, w, header, rows, dark) {
   return y;
 }
 
+// Mirror of the border of ".chart-row canvas" and ".chart-pair canvas" in py-analyze-common's common.css, in CSS px.
+const CHART_CANVAS_BORDER = 1;
+
+// The CSS size of the box a chart's bitmap covers, the same at every devicePixelRatio. uPlot's bitmap covers the
+// canvas's border box; the other charts size theirs from clientWidth / clientHeight, the box inside the border.
+// The bitmap divided by devicePixelRatio is not that size at a fractional ratio: the border is one device pixel
+// there, so the box inside it is higher, and the bitmap is cut to whole pixels.
+function _exportSize(canvas) {
+  const border = canvas.closest(".uplot") ? 0 : 2 * CHART_CANVAS_BORDER;
+  return { w: canvas.offsetWidth - border, h: canvas.offsetHeight - border };
+}
+
 function captureImage(data) {
-  const dpr = window.devicePixelRatio || 1;
   const SCALE = 2;
   const W = 1100;
   const PAD = 24;
@@ -1433,8 +1444,7 @@ function captureImage(data) {
   for (const ref of chartCanvasRefs) {
     var c = ref.canvas;
     if (!c || !c.width) continue;
-    const h = c.height / dpr;
-    const w = c.width / dpr;
+    const { w, h } = _exportSize(c);
     chartSizes.push({ canvas: c, w, h, title: ref.title });
     totalH += TITLE_H + h + 16;
   }
