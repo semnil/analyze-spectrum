@@ -147,7 +147,7 @@ graph LR
     t --> t_font["test_chart_font.py<br>スクリプトが自分でフォントを名指ししないこと (analyze_common.testing.chart_font を動かす)"]
     t --> t_ejs["test_yt_dlp_ejs.py<br>入っている yt-dlp-ejs の版 (major.minor) とスクリプトのハッシュが、<br>入っている yt-dlp の受け付けるものであること (analyze_common.testing.yt_dlp_ejs を動かす)"]
     t --> t_fe["test_frontend.py<br>Playwright の headless Chromium の runner"]
-    t --> t_chart["test_chart_rendering.py<br>実際のブラウザーのスクリプトでチャートとその PNG の書き出しを描く"]
+    t --> t_chart["test_chart_rendering.py<br>実際のブラウザーのスクリプトでチャートとその PNG の書き出しを描く<br>スクロールバーが出ても消えても、チャートを列の幅に合わせ、ツールチップをその左に収める"]
     t --> t_ops["test_browser_operations.py<br>アプリのページを通したコンテキストメニューの編集とキーボード操作、トラックの並べ替え、ファイルのドロップ、結果の保存、ファイルの選択。<br>クリップボードと HTTP のレスポンスはテストが制御する"]
     t --> t_jsc["js_coverage.py<br>--js-coverage を付けたとき、Playwright のテストが動かした frontend/*.js の V8 のカバレッジを<br>LCOV で書き出す (analyze-loudness のものと同じファイル)"]
     t --> t_jsct["test_js_coverage.py<br>js_coverage.py が V8 の範囲を行に対応させる方法と、書き出す LCOV<br>(analyze-loudness のものと同じファイル)"]
@@ -722,6 +722,10 @@ sequenceDiagram
 uPlot (対数周波数の PSD の重ね描き) + 自前の Canvas 描画 (1/3 オクターブの棒グラフ、transfer function、
 低域の詳細、中高域の詳細)。vendor の配置は analyze-loudness と同じである。自前の Canvas 描画の文字と `frontend/main.js` の PNG の書き出しの文字は `CHART_FONT_FAMILY` を、PSD の重ね描きの軸は `CHART_AXIS_FONTS` を使う。どちらも py-analyze-common の `analyze_common/web/ui.js` のもので、analyze-loudness のチャートと同じである。
 
+### チャートの幅
+
+各チャートは、描くときの箱の幅を取る。その後でページの縦のスクロールバーが出たり消えたりすると (結果の残りの部分や後の変更でページが高く・低くなったとき)、結果の列 (`#results`) の幅が `resize` イベント無しに変わる。そのとき `frontend/main.js` の `_fitCharts()` が、uPlot のチャートにはラッパーの幅を与え直し (`setSize`)、canvas の幅が変わった canvas のチャートは描き直す (`chartCanvasRefs` の canvas のチャートの項目は、描く呼び出し `draw()` と、最後に描いたときの幅を持つ)。`_fitCharts()` は、チャートを描き終えるたびに (ページがそれで描かれる前に) 走り、`#results` を見る `ResizeObserver` を通して、列の大きさが変わった次のフレームでも走る。
+
 ### チャートのデータの流れ
 
 ```mermaid
@@ -949,7 +953,7 @@ numpy に読み込み、scipy.signal.welch で処理する。メモリの制約�
 | `tests/test_chart_font.py` | unit | スクリプトが自分でフォントを名指ししないことと、スクリプトが `CHART_FONT_FAMILY` を使うこと (`analyze_common.testing.chart_font`) |
 | `tests/test_yt_dlp_ejs.py` | unit | 入っている yt-dlp-ejs の版 (major.minor) とスクリプトのハッシュが、入っている yt-dlp の受け付けるものであること (`analyze_common.testing.yt_dlp_ejs`) |
 | `tests/test_frontend.py` | end-to-end (e2e) | Playwright headless Chromium runner。実際の `frontend/index.html` で更新の確認・承認・失敗・設定の保存と、テーマと言語の保存・次の起動での復元を通す。`h1` の色、結果のタイトル行、最初の Tab、集計表の幅、長いトラック名、ステータス行も確かめる |
-| `tests/test_chart_rendering.py` | e2e | 実際のブラウザーのスクリプトでのチャートと Portable Network Graphics (PNG) の書き出し |
+| `tests/test_chart_rendering.py` | e2e | 実際のブラウザーのスクリプトでのチャートと Portable Network Graphics (PNG) の書き出し、スクロールバーが出ても消えてもチャートが列の幅に合い、ツールチップがその左で終わること |
 | `tests/test_browser_operations.py` | e2e | アプリのページを通したコンテキストメニューの編集とキーボード操作、トラックの並べ替え、ファイルのドロップ、結果の保存、ファイルの選択 |
 | `tests/frontend/test_ui.js` | browser | フロントエンド UI 状態テスト |
 | `tests/js_coverage.py` | tool | `--js-coverage=PATH` を付けたとき、Playwright のテストが動かした `frontend/*.js` の V8 のカバレッジを LCOV で書き出す |

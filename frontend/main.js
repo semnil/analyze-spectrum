@@ -1,5 +1,8 @@
 let activeUPlots = [];
-let chartCanvasRefs = []; // [{canvas, title}]
+// [{canvas, title}] per chart, in page order.  A canvas chart's entry also has
+// draw(), which draws it again, and width, the canvas's width when it was last
+// drawn (see _addCanvasChart()).
+let chartCanvasRefs = [];
 let compareSources = [];
 let lastData = null;
 let isBusy = false;
@@ -94,6 +97,21 @@ window.addEventListener("resize", function() {
   });
 });
 
+// A chart takes its width when it is drawn.  The page's vertical scrollbar can
+// appear or go afterwards (the rest of the result, or a later change, makes the
+// page taller or shorter), which narrows or widens the result column without a
+// `resize` event.  This gives each uPlot chart its wrapper's width again and
+// draws again each canvas chart whose canvas changed width.
+function _fitCharts() {
+  activeUPlots.forEach(function(u) {
+    var wrap = u.root.parentElement;
+    if (wrap && wrap.clientWidth !== u.width) u.setSize({width: wrap.clientWidth, height: u.height});
+  });
+  chartCanvasRefs.forEach(function(ref) {
+    if (ref.draw && ref.canvas.clientWidth !== ref.width) ref.draw();
+  });
+}
+
 // Init theme
 (function() {
   var saved = (window.analyzeSettings || {}).theme;
@@ -177,6 +195,17 @@ const compareBar = document.getElementById("compare-bar");
 const clearBtn = document.getElementById("clear-btn");
 const statusEl = document.getElementById("status");
 const resultsEl = document.getElementById("results");
+
+// Runs _fitCharts() in the frame after the result column changes size.  The fit
+// waits for that frame: a size changed inside the observer's callback is
+// reported as a ResizeObserver loop.
+var _fitFrame = 0;
+new ResizeObserver(function() {
+  if (!_fitFrame) _fitFrame = requestAnimationFrame(function() {
+    _fitFrame = 0;
+    _fitCharts();
+  });
+}).observe(resultsEl);
 
 // Context menu for text input (right-click paste/cut/copy/select all)
 (function() {
@@ -871,8 +900,14 @@ function _addCanvasChart(title, height, renderFn, renderArg) {
   canvas.setAttribute("aria-label", title);
   div.appendChild(canvas);
   resultsEl.appendChild(div);
-  renderFn(canvas, renderArg);
-  chartCanvasRefs.push({canvas: canvas, title: title});
+  const ref = {
+    canvas: canvas, title: title, width: 0, draw: function() {
+      renderFn(canvas, renderArg);
+      ref.width = canvas.clientWidth;
+    },
+  };
+  ref.draw();
+  chartCanvasRefs.push(ref);
 }
 
 function _addSpectrumChart(title, tracks) {
@@ -907,6 +942,7 @@ function renderSingle(data) {
   _addCanvasChart("Mid-High Detail", "280px", renderMidHigh, [data]);
 
   _setDisplayedSources([data.meta && data.meta.source]);
+  _fitCharts();
 }
 
 function renderCompare(data) {
@@ -945,6 +981,7 @@ function renderCompare(data) {
   _setDisplayedSources(data.tracks.map(function(t) {
     return t.meta && t.meta.source;
   }));
+  _fitCharts();
 }
 
 function renderMeta(meta) {

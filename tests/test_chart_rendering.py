@@ -461,3 +461,154 @@ def test_png_export_is_as_high_as_what_it_draws(kind, monkeypatch):
     finally:
         server.shutdown()
         server.server_close()
+
+
+COLUMN_JS = """() => {
+    const results = document.getElementById('results');
+    const uplotCanvases = activeUPlots.map(u => u.ctx.canvas);
+    return {
+        scrolls: document.documentElement.scrollHeight > innerHeight,
+        scrollbar: innerWidth - document.documentElement.clientWidth,
+        column: results.getBoundingClientRect().right,
+        charts: chartCanvasRefs.map(ref => ref.canvas.getBoundingClientRect().right),
+        uplots: activeUPlots.map(u => [u.width, u.root.parentElement.clientWidth]),
+        canvases: chartCanvasRefs.filter(ref => !uplotCanvases.includes(ref.canvas))
+            .map(ref => [ref.canvas.width / devicePixelRatio, ref.canvas.clientWidth]),
+    };
+}"""
+
+FRAMES_JS = "n => new Promise(resolve => { const next = k => k ? requestAnimationFrame(() => next(k - 1)) : resolve(); next(n); })"
+
+RENDER_JS = "({data, compare}) => { clearResults(); if (compare) renderCompare(data); else renderSingle(data); }"
+
+
+def _column_data(kind):
+    samples = np.random.default_rng(7).normal(0, 0.05, 12000)
+    tracks = [analyze_track(samples, label="Reference"), analyze_track(samples * 2, label="Louder")]
+    return compare_tracks(tracks).to_dict() if kind == "compare" else tracks[0].to_dict()
+
+
+def _assert_charts_fit_the_column(layout):
+    # Each uPlot chart is as wide as its wrapper, each canvas chart's bitmap as wide as its canvas, and no chart ends
+    # right of the result column.
+    assert layout["uplots"] and all(width == column for width, column in layout["uplots"]), layout
+    assert layout["canvases"] and all(bitmap == box for bitmap, box in layout["canvases"]), layout
+    assert max(layout["charts"]) <= layout["column"], layout
+
+
+@pytest.mark.skipif(not _HAS_PLAYWRIGHT, reason="playwright not installed")
+@pytest.mark.parametrize("kind", ["single", "compare"])
+def test_charts_stay_inside_the_column_when_the_result_makes_the_page_scroll(kind, monkeypatch):
+    from playwright.sync_api import sync_playwright
+    from analyze_spectrum import gui
+
+    monkeypatch.setattr(gui._updater, "status", lambda: {"supported": False, "launch_check": False})
+    data = _column_data(kind)
+    server = _app_server("analyze_spectrum.gui")
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True, ignore_default_args=["--hide-scrollbars"])
+            try:
+                page = browser.new_page(viewport={"width": 1100, "height": 800}, locale="en-US")
+                page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
+                page.evaluate("window.analyzeUpdate.ready")
+                # Without Playwright's --hide-scrollbars and with the scrollbar styled 12 px wide, the result's scrollbar
+                # takes 12 px of the page (checked below), a width other than the engine's default.
+                page.add_style_tag(content="::-webkit-scrollbar { width: 12px; }")
+                # Read in the task that draws the result, before the page is painted with it, and again two frames on.
+                drawn = page.evaluate("args => { (" + RENDER_JS + ")(args); return (" + COLUMN_JS + ")(); }",
+                                      {"data": data, "compare": kind == "compare"})
+                page.evaluate(FRAMES_JS, 2)
+                for layout in (drawn, page.evaluate(COLUMN_JS)):
+                    assert layout["scrolls"] and layout["scrollbar"] == 12, layout
+                    _assert_charts_fit_the_column(layout)
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.skipif(not _HAS_PLAYWRIGHT, reason="playwright not installed")
+@pytest.mark.parametrize("kind", ["single", "compare"])
+@pytest.mark.parametrize("change", ["appears", "goes"])
+def test_charts_fit_the_column_again_when_the_scrollbar_comes_or_goes_after_the_draw(kind, change, monkeypatch):
+    from playwright.sync_api import sync_playwright
+    from analyze_spectrum import gui
+
+    monkeypatch.setattr(gui._updater, "status", lambda: {"supported": False, "launch_check": False})
+    data = _column_data(kind)
+    server = _app_server("analyze_spectrum.gui")
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True, ignore_default_args=["--hide-scrollbars"])
+            try:
+                # The result is taller than 800 px and shorter than 4000 px; while it is drawn the page's overflow holds
+                # the scrollbar away (appears) or on (goes), and dropping that rule afterwards changes the column's
+                # width with no other change to the page.
+                appears = change == "appears"
+                page = browser.new_page(viewport={"width": 1100, "height": 800 if appears else 4000}, locale="en-US")
+                page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
+                page.evaluate("window.analyzeUpdate.ready")
+                page.add_style_tag(content="::-webkit-scrollbar { width: 12px; }")
+                hold = page.add_style_tag(content=f"html {{ overflow-y: {'hidden' if appears else 'scroll'}; }}")
+                page.evaluate(RENDER_JS, {"data": data, "compare": kind == "compare"})
+                page.evaluate(FRAMES_JS, 2)
+                drawn = page.evaluate("document.documentElement.clientWidth")
+                hold.evaluate("el => el.remove()")
+                page.evaluate(FRAMES_JS, 3)
+                layout = page.evaluate(COLUMN_JS)
+                assert layout["scrolls"] == appears and layout["scrollbar"] == (12 if appears else 0), layout
+                assert drawn == 1100 - (0 if appears else 12), drawn
+                _assert_charts_fit_the_column(layout)
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+TOOLTIP_JS = """() => {
+    const tip = document.querySelector('.tip-popup').getBoundingClientRect();
+    return {scrolls: document.documentElement.scrollHeight > innerHeight,
+            page: document.documentElement.clientWidth, right: tip.right};
+}"""
+
+RIGHTMOST_TIP_JS = """() => {
+    const tips = Array.from(document.querySelectorAll('.has-tip'));
+    const centre = el => { const b = el.getBoundingClientRect(); return b.left + b.width / 2; };
+    return tips.indexOf(tips.reduce((a, b) => centre(b) > centre(a) ? b : a));
+}"""
+
+
+@pytest.mark.skipif(not _HAS_PLAYWRIGHT, reason="playwright not installed")
+def test_a_tooltip_at_the_right_edge_ends_left_of_the_scrollbar(monkeypatch):
+    from playwright.sync_api import sync_playwright
+    from analyze_spectrum import gui
+    monkeypatch.setattr(gui._updater, "status", lambda: {"supported": False, "launch_check": False})
+    data = analyze_track(np.random.default_rng(7).normal(0, 0.05, 12000), label="Reference").to_dict()
+    server = _app_server("analyze_spectrum.gui")
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True, ignore_default_args=["--hide-scrollbars"])
+            try:
+                page = browser.new_page(viewport={"width": 1100, "height": 800}, locale="en-US")
+                page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
+                page.evaluate("window.analyzeUpdate.ready")
+                # Without Playwright's --hide-scrollbars and with the scrollbar styled 12 px wide, the result's scrollbar
+                # takes 12 px of the page (checked below).
+                page.add_style_tag(content="::-webkit-scrollbar { width: 12px; }")
+                page.evaluate("data => { clearResults(); renderSingle(data); }", data)
+                page.evaluate(FRAMES_JS, 2)
+                anchor = page.locator(".has-tip").nth(page.evaluate(RIGHTMOST_TIP_JS))
+                anchor.scroll_into_view_if_needed()
+                anchor.hover()
+                page.wait_for_selector(".tip-popup")
+                edges = page.evaluate(TOOLTIP_JS)
+                assert edges["scrolls"] and edges["page"] == 1100 - 12, edges
+                assert edges["right"] <= edges["page"], edges
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
