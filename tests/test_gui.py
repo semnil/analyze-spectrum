@@ -455,6 +455,14 @@ class TestCommonCss:
         html = (Path(_mock_webview.FRONTEND_DIR) / "index.html").read_text(encoding="utf-8")
         assert 0 <= html.index('href="common/common.css"') < html.index('href="style.css"')
 
+    def test_index_names_an_icon_so_that_no_favicon_is_asked_for(self, _mock_webview):
+        from pathlib import Path
+        # Without an icon in the page, WebView2 asks for /favicon.ico, which the app does not serve.
+        resp, _ = self._get(_mock_webview.AnalyzeHandler, "/favicon.ico")
+        assert resp.status == 404
+        html = (Path(_mock_webview.FRONTEND_DIR) / "index.html").read_text(encoding="utf-8")
+        assert 0 <= html.index('<link rel="icon" href="data:,">') < html.index("</head>")
+
 
 class TestContentTypeGate:
     """Simple (no-preflight) cross-origin content types are refused."""
