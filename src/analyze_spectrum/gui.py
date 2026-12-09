@@ -30,7 +30,7 @@ from analyze_common.settings import SETTINGS_NAME, SettingsStore, settings_dir
 from analyze_common.tempdirs import InstanceLock, sweep_orphan_tempdirs
 from analyze_common.ui_settings import UiSettings, show_window_color_until_paint
 from analyze_common.update import Updater, hold_instance_mutex
-from analyze_common.window import run_atexit_on_app_quit, set_app_user_model_id
+from analyze_common.window import centered_window_position, run_atexit_on_app_quit, set_app_user_model_id
 
 _instance_lock = InstanceLock("spectrum_")
 atexit.register(_instance_lock.release)
@@ -824,11 +824,16 @@ def main():
     # The window icon is Windows-only; on macOS the Dock icon comes from the
     # .app bundle, so passing it here would override the bundle icon.
     icon = str(_ICON_PATH) if (sys.platform == "win32" and _ICON_PATH.exists()) else None
+    width, height = 1200, 900
+    # On Windows, pywebview leaves the place of a window without x and y to Windows.
+    x, y = centered_window_position(width, height)
     _window = webview.create_window(
         "Spectrum Analyzer",
         url=f"http://127.0.0.1:{port}/index.html",
-        width=1200,
-        height=900,
+        width=width,
+        height=height,
+        x=x,
+        y=y,
         background_color=bg,
     )
     show_window_color_until_paint(_window)

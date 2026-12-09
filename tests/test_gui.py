@@ -809,6 +809,15 @@ class TestUiSettingsEndpoints:
         _mock_webview.main()
         assert _mock_webview.webview.create_window.call_args.kwargs["background_color"] == color
 
+    def test_window_opens_where_the_shared_library_centers_it(self, _mock_webview, monkeypatch):
+        asked = []
+        monkeypatch.setattr(_mock_webview, "hold_instance_mutex", lambda name: None)
+        monkeypatch.setattr(_mock_webview, "centered_window_position", lambda w, h: asked.append((w, h)) or (360, 70))
+        _mock_webview.main()
+        kwargs = _mock_webview.webview.create_window.call_args.kwargs
+        assert asked == [(kwargs["width"], kwargs["height"])] == [(1200, 900)]
+        assert (kwargs["x"], kwargs["y"]) == (360, 70)
+
     def test_window_keeps_its_color_until_the_page_paints(self, _mock_webview, monkeypatch):
         shown = []
         monkeypatch.setattr(_mock_webview, "hold_instance_mutex", lambda name: None)
