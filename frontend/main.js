@@ -1445,10 +1445,13 @@ function captureImage(data) {
     var c = ref.canvas;
     if (!c || !c.width) continue;
     const { w, h } = _exportSize(c);
-    chartSizes.push({ canvas: c, w, h, title: ref.title });
-    totalH += TITLE_H + h + 16;
+    // A chart wider than the PNG's content is drawn smaller, and the PNG takes the height it is drawn at.
+    const drawW = Math.min(w, W - PAD * 2);
+    const drawH = h * (drawW / w);
+    chartSizes.push({ canvas: c, drawW, drawH, title: ref.title });
+    totalH += TITLE_H + drawH + 16;
   }
-  totalH += PAD;
+  totalH = Math.ceil(totalH + PAD);
 
   if (chartSizes.length === 0) {
     showError(window.i18n.t("err.charts_not_ready"));
@@ -1489,7 +1492,7 @@ function captureImage(data) {
     y += 12;
   }
 
-  for (const { canvas, w, h, title } of chartSizes) {
+  for (const { canvas, drawW, drawH, title } of chartSizes) {
     // Draw chart title
     ctx.fillStyle = dark ? "#e0e0e0" : "#333";
     ctx.font = "bold 14px " + CHART_FONT_FAMILY;
@@ -1497,8 +1500,6 @@ function captureImage(data) {
     ctx.fillText(window.i18n.t(title), W / 2, y + 16);
     y += TITLE_H;
 
-    const drawW = Math.min(w, W - PAD * 2);
-    const drawH = h * (drawW / w);
     const x = (W - drawW) / 2;
     ctx.drawImage(canvas, x, y, drawW, drawH);
     y += drawH + 16;
