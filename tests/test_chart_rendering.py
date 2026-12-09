@@ -425,7 +425,7 @@ def test_png_export_is_as_high_as_what_it_draws(kind, monkeypatch):
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             try:
-                shrunk, rest = {}, {}
+                shrunk, gap = {}, {}
                 for width in (1000, 1400):
                     page = browser.new_page(viewport={"width": width, "height": 800}, locale="en-US")
                     page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
@@ -438,7 +438,7 @@ def test_png_export_is_as_high_as_what_it_draws(kind, monkeypatch):
                         const calls = [];
                         const drawImage = CanvasRenderingContext2D.prototype.drawImage;
                         CanvasRenderingContext2D.prototype.drawImage = function (source, x, y, w, h) {
-                            calls.push({w, h});
+                            calls.push({y, w, h});
                             return drawImage.apply(this, arguments);
                         };
                         try {
@@ -450,12 +450,12 @@ def test_png_export_is_as_high_as_what_it_draws(kind, monkeypatch):
                     assert len(drawn["calls"]) == len(drawn["boxes"]) == (5 if kind == "compare" else 4)
                     shrunk[width] = [call["w"] < box["w"] for call, box in zip(drawn["calls"], drawn["boxes"])]
                     png = base64.b64decode(drawn["url"].split(",", 1)[1])
-                    rest[width] = struct.unpack(">II", png[16:24])[1] / 2 - sum(call["h"] for call in drawn["calls"])
+                    gap[width] = struct.unpack(">II", png[16:24])[1] / 2 - (drawn["calls"][-1]["y"] + drawn["calls"][-1]["h"])
                     page.close()
                 # The wide page has a chart wider than the PNG's content, which is drawn smaller; the narrow one has none.
                 assert any(shrunk[1400]) and not any(shrunk[1000]), shrunk
-                # What the PNG holds beside its charts does not depend on the page's width; the height is a whole CSS px.
-                assert abs(rest[1400] - rest[1000]) < 1, rest
+                # The PNG ends 16 + 24 CSS px under its last chart, its height rounded up to a whole CSS px.
+                assert all(40 <= value < 41 for value in gap.values()), gap
             finally:
                 browser.close()
     finally:
