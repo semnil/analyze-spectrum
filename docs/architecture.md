@@ -1020,7 +1020,7 @@ With `--js-coverage=PATH`, `tests/js_coverage.py` starts V8's precise coverage o
 
 ### Browser operation tests
 
-`tests/test_browser_operations.py` exercises the app's page in headless Chromium: context menu editing and keyboard navigation, track ordering with and without rendered results, file drops, saving results and file selection. It checks input values, track data and rows, request bodies, PNG contents and the status of successful, cancelled and failed operations. Clipboard access and HTTP responses are controlled by the tests; native clipboard integration and file dialogs are not exercised by these tests.
+`tests/test_browser_operations.py` exercises the app's page in headless Chromium: context menu editing and keyboard navigation, the menu opened at the right edge of the field ending left of the page's scrollbar, track ordering with and without rendered results, file drops, saving results and file selection. It checks input values, track data and rows, request bodies, PNG contents and the status of successful, cancelled and failed operations. Clipboard access and HTTP responses are controlled by the tests; native clipboard integration and file dialogs are not exercised by these tests. The test of the menu at the right edge launches Chromium without Playwright's `--hide-scrollbars`, styles the page's scrollbar 12 px wide and checks that the scrollbar of the rendered result takes those 12 px of the page.
 
 ### ffmpeg / ffprobe binary test
 

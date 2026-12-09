@@ -262,8 +262,11 @@ new ResizeObserver(function() {
     menu.style.top = e.clientY + "px";
     document.body.appendChild(menu);
     var rect = menu.getBoundingClientRect();
-    if (rect.right > window.innerWidth) menu.style.left = (window.innerWidth - rect.width - 4) + "px";
-    if (rect.bottom > window.innerHeight) menu.style.top = (window.innerHeight - rect.height - 4) + "px";
+    // The page's width and height without its scrollbars.
+    var pageWidth = document.documentElement.clientWidth;
+    var pageHeight = document.documentElement.clientHeight;
+    if (rect.right > pageWidth) menu.style.left = (pageWidth - rect.width - 4) + "px";
+    if (rect.bottom > pageHeight) menu.style.top = (pageHeight - rect.height - 4) + "px";
     var firstEnabled = menu.querySelector("button:not(:disabled)");
     if (firstEnabled) firstEnabled.focus();
   });

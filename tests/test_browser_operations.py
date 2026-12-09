@@ -17,13 +17,18 @@ from tests.test_frontend import _app_server, _gui_module
 
 
 @pytest.fixture(scope="module")
-def browser():
+def playwright_api():
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
-        try:
-            yield browser
-        finally:
-            browser.close()
+        yield playwright
+
+
+@pytest.fixture(scope="module")
+def browser(playwright_api):
+    browser = playwright_api.chromium.launch(headless=True)
+    try:
+        yield browser
+    finally:
+        browser.close()
 
 
 @pytest.fixture()
@@ -117,6 +122,40 @@ def test_context_menu_disables_unavailable_actions(page, clipboard):
     expect(items.nth(1)).to_be_disabled()
     assert items.nth(2).is_enabled() == clipboard
     expect(items.nth(3)).to_be_enabled()
+
+
+def test_context_menu_at_the_right_edge_ends_left_of_the_scrollbar(playwright_api, monkeypatch, tracks):
+    gui = _gui_module()
+    monkeypatch.setattr(gui._updater, "status", lambda: {"supported": False, "launch_check": False})
+    server = _app_server("analyze_spectrum.gui")
+    try:
+        browser = playwright_api.chromium.launch(headless=True, ignore_default_args=["--hide-scrollbars"])
+        try:
+            # Below 900 px the field takes a row of its own, as wide as the page.
+            page = browser.new_page(viewport={"width": 800, "height": 600}, locale="en-US")
+            page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
+            page.evaluate("window.analyzeUpdate.ready")
+            # Without Playwright's --hide-scrollbars and with the scrollbar styled 12 px wide, the result's scrollbar
+            # takes 12 px of the page (checked below).
+            page.add_style_tag(content="::-webkit-scrollbar { width: 12px; }")
+            page.evaluate("data => renderSingle(data)", json_safe(tracks[0].to_dict()))
+            page.evaluate("window.scrollTo(0, 0)")
+            box = page.locator("#url-input").bounding_box()
+            x = box["x"] + box["width"] - 2
+            page.mouse.click(x, box["y"] + box["height"] / 2, button="right")
+            expect(page.get_by_role("menu")).to_be_visible()
+            edges = page.evaluate("""() => {
+                const menu = document.querySelector('.ctx-menu').getBoundingClientRect();
+                return {scrolls: document.documentElement.scrollHeight > innerHeight,
+                        page: document.documentElement.clientWidth, left: menu.left, right: menu.right};
+            }""")
+            assert edges["scrolls"] and edges["page"] == 800 - 12, edges
+            assert edges["left"] < x and edges["right"] <= edges["page"], edges
+        finally:
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_reordering_keeps_sources_and_rows_in_sync(page):
