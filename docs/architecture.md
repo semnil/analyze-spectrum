@@ -147,7 +147,7 @@ graph LR
     t --> t_font["test_chart_font.py<br>no script names a font of its own (runs analyze_common.testing.chart_font)"]
     t --> t_ejs["test_yt_dlp_ejs.py<br>the installed yt-dlp-ejs has the version (major.minor) and script hashes<br>the installed yt-dlp accepts (runs analyze_common.testing.yt_dlp_ejs)"]
     t --> t_fe["test_frontend.py<br>the Playwright headless Chromium runner"]
-    t --> t_chart["test_chart_rendering.py<br>renders the charts and their PNG export with the real browser scripts"]
+    t --> t_chart["test_chart_rendering.py<br>renders the charts and their PNG export with the real browser scripts<br>fits the charts to the column when the scrollbar comes or goes, and keeps a tooltip left of it"]
     t --> t_ops["test_browser_operations.py<br>context menu editing and keyboard navigation, track ordering, file drops, saving results and file selection<br>through the app's page, with clipboard and HTTP responses controlled by the tests"]
     t --> t_jsc["js_coverage.py<br>with --js-coverage, the V8 coverage of frontend/*.js that the Playwright tests run,<br>written as LCOV (the same file as analyze-loudness's)"]
     t --> t_jsct["test_js_coverage.py<br>js_coverage.py: matching V8 ranges to lines, and the LCOV it writes<br>(the same file as analyze-loudness's)"]
@@ -722,6 +722,10 @@ What this app holds:
 uPlot (the log-frequency PSD overlay) + our own Canvas drawing (the 1/3-octave bar chart, the transfer function,
 the low-end detail, the mid-high detail). The same vendor layout as analyze-loudness. The text of our own Canvas drawing and of the PNG export in `frontend/main.js` uses `CHART_FONT_FAMILY`, and the axes of the PSD overlay use `CHART_AXIS_FONTS`, both from py-analyze-common's `analyze_common/web/ui.js`, as analyze-loudness's charts do.
 
+### Chart width
+
+Each chart takes its width from its box when it is drawn. The page's vertical scrollbar can appear or go after that (the rest of the result, or a later change, makes the page taller or shorter), which changes the width of the result column (`#results`) without a `resize` event. `_fitCharts()` in `frontend/main.js` then gives each uPlot chart its wrapper's width again (`setSize`) and draws again each canvas chart whose canvas changed width (a canvas chart's entry in `chartCanvasRefs` keeps the call that draws it, `draw()`, and the width it was last drawn at). It runs at the end of each drawing of the charts, before the page is painted with them, and, through a `ResizeObserver` on `#results`, in the frame after the column changes size.
+
 ### Chart data flow
 
 ```mermaid
@@ -949,7 +953,7 @@ The single source of truth is `SCHEMA_VERSION` (an integer) in `src/analyze_spec
 | `tests/test_chart_font.py` | unit | That no script names a font of its own, and that the scripts use `CHART_FONT_FAMILY` (`analyze_common.testing.chart_font`) |
 | `tests/test_yt_dlp_ejs.py` | unit | That the installed yt-dlp-ejs has the version (major.minor) and the script hashes the installed yt-dlp accepts (`analyze_common.testing.yt_dlp_ejs`) |
 | `tests/test_frontend.py` | end-to-end (e2e) | Playwright headless Chromium runner. Runs the update check, approval, failure and settings save, and saving the theme and language and restoring them on the next launch, on the actual `frontend/index.html`, and the `h1` color, the result title row, the first Tab, the summary tables' width, long track labels and the status line |
-| `tests/test_chart_rendering.py` | e2e | The charts and their Portable Network Graphics (PNG) export with the real browser scripts |
+| `tests/test_chart_rendering.py` | e2e | The charts and their Portable Network Graphics (PNG) export with the real browser scripts, the charts fitting the column when the scrollbar comes or goes, and a tooltip ending left of it |
 | `tests/test_browser_operations.py` | e2e | Context menu editing and keyboard navigation, track ordering, file drops, saving results and file selection through the app's page |
 | `tests/frontend/test_ui.js` | browser | Frontend UI state tests |
 | `tests/js_coverage.py` | tool | With `--js-coverage=PATH`, the V8 coverage of `frontend/*.js` that the Playwright tests run, written as LCOV |
@@ -1016,7 +1020,7 @@ With `--js-coverage=PATH`, `tests/js_coverage.py` starts V8's precise coverage o
 
 ### Browser operation tests
 
-`tests/test_browser_operations.py` exercises the app's page in headless Chromium: context menu editing and keyboard navigation, track ordering with and without rendered results, file drops, saving results and file selection. It checks input values, track data and rows, request bodies, PNG contents and the status of successful, cancelled and failed operations. Clipboard access and HTTP responses are controlled by the tests; native clipboard integration and file dialogs are not exercised by these tests.
+`tests/test_browser_operations.py` exercises the app's page in headless Chromium: context menu editing and keyboard navigation, the menu opened at the right edge of the field ending left of the page's scrollbar, track ordering with and without rendered results, file drops, saving results and file selection. It checks input values, track data and rows, request bodies, PNG contents and the status of successful, cancelled and failed operations. Clipboard access and HTTP responses are controlled by the tests; native clipboard integration and file dialogs are not exercised by these tests. The test of the menu at the right edge launches Chromium without Playwright's `--hide-scrollbars`, styles the page's scrollbar 12 px wide and checks that the scrollbar of the rendered result takes those 12 px of the page.
 
 ### ffmpeg / ffprobe binary test
 

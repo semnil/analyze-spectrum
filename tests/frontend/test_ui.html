@@ -40,7 +40,17 @@
 
   <!-- Stub chart renderers — must return objects matching real API -->
   <script>
-    window.renderSpectrum = function(){ return { destroy: function(){}, ctx: null }; };
+    // The parts of a uPlot instance main.js uses: destroy(), ctx, root (placed in
+    // the chart's container), width, height and setSize().
+    window.fakeUPlot = function(container) {
+      var root = document.createElement("div");
+      container.appendChild(root);
+      return {
+        destroy: function(){ root.remove(); }, ctx: null, root: root, width: container.clientWidth, height: 0,
+        setSize: function(size){ this.width = size.width; this.height = size.height; },
+      };
+    };
+    window.renderSpectrum = function(container){ return fakeUPlot(container); };
     window.renderOctave = function(){};
     window.renderTransfer = function(){};
     window.renderLowEnd = function(){};
