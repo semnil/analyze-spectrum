@@ -58,6 +58,11 @@ jobs:
           if compgen -G "$HOME/apt-archives/*.deb" > /dev/null; then
             sudo cp "$HOME"/apt-archives/*.deb /var/cache/apt/archives/
           fi
+          # Keep apt updates for FFmpeg and Playwright independent of the runner's Microsoft feed.
+          microsoft_list=/etc/apt/sources.list.d/microsoft-prod.list
+          if [ -f "$microsoft_list" ]; then
+            sudo mv "$microsoft_list" "$RUNNER_TEMP/"
+          fi
           sudo apt-get update
           sudo apt-get install -y ffmpeg
 
