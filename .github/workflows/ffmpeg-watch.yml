@@ -1,8 +1,8 @@
 name: ffmpeg watch
 run-name: ffmpeg watch 🔭
 
-# Turns a new release of semnil/ffmpeg-macos-build, or a newer series for Windows on BtbN/FFmpeg-Builds, into a patch
-# release, merging its own pull requests without review.
+# Turns a new release of semnil/ffmpeg-macos-build, a newer series for Windows on BtbN/FFmpeg-Builds, or a yt-dlp pin on
+# master that the latest release does not have, into a patch release, merging its own pull requests without review.
 #
 # detect compares build_assets/ffmpeg.json with the latest releases of semnil/ffmpeg-macos-build and BtbN/FFmpeg-Builds
 # (analyze_common.ffmpeg_release, through the GitHub API). macOS takes the builds of the semnil/ffmpeg-macos-build
@@ -11,7 +11,8 @@ run-name: ffmpeg watch 🔭
 # Windows' own up to the release's, which the detect step reports as a warning. When the pin changes, detect keeps the new pin as an artifact.
 # It also decides on a patch release: when __version__ equals the latest vX.Y.Z tag and either the pin changes now
 # or the pin on master already differs from the one that tag released: the pin file at the tag, or, for a tag without
-# it, the pin file as the first commit after the tag added it.
+# it, the pin file as the first commit after the tag added it. It does the same when the yt-dlp pin in pyproject.toml,
+# which Dependabot's pull requests move on master, differs from the one at that tag.
 #
 # smoke downloads the pin's binaries on macOS and Windows with build.py and runs tests/test_ffmpeg_binary.py on them.
 #
@@ -24,12 +25,13 @@ run-name: ffmpeg watch 🔭
 # reports after the runs), and waits for that merge. The merge of the bump starts CI on master, and the CI run of that push starts
 # tag-release.yml, which tags the bump and starts release.yaml. When __version__ has no tag yet (the CI run of the
 # bump's merge failed, for example), detect reports the commit that set it (release_sha) and land dispatches
-# tag-release.yml with that. The draft Release is published by hand.
+# tag-release.yml with that. The draft Release is published by hand, after a check of its yt-dlp (step 4 of the section
+# "Release procedure" of vendor/py-analyze-common/AGENTS.md).
 #
 # When no address of a host accepts the connection from detect's runner (analyze_common.ffmpeg_release exits 3),
 # detect passes with a warning and retry dispatches this workflow on master with detect_attempt one higher, so the next
 # attempt runs on another runner. Exit 3 on attempt 3 fails detect. Why it does not retry on the same runner is in the
-# section "Patch release for an ffmpeg update" of vendor/py-analyze-common/AGENTS.md.
+# section "Automatic patch release" of vendor/py-analyze-common/AGENTS.md.
 #
 # land fetches master for each branch and compares the build_assets/ffmpeg.json it fetched: it stops before it pushes the
 # pin pull request's branch when that pin is not the one detect compared, and before it pushes the bump's branch when it
@@ -74,6 +76,8 @@ jobs:
       windows_series: ${{ steps.detect.outputs.windows_series }}
       version: ${{ steps.detect.outputs.version }}
       next_version: ${{ steps.detect.outputs.next_version }}
+      yt_dlp_version: ${{ steps.detect.outputs.yt_dlp_version }}
+      released_yt_dlp_version: ${{ steps.detect.outputs.released_yt_dlp_version }}
       release_sha: ${{ steps.detect.outputs.release_sha }}
       next_attempt: ${{ steps.detect.outputs.next_attempt }}
     steps:
@@ -129,6 +133,7 @@ jobs:
             --pin build_assets/ffmpeg.json \
             --version-file src/analyze_spectrum/__init__.py \
             --candidate "${RUNNER_TEMP}/ffmpeg.json" \
+            --pyproject pyproject.toml \
             --github-output "${GITHUB_OUTPUT}" || status=$?
           # 3: no address of a host accepted the connection from this runner.
           if [[ "${status}" -eq 3 ]] && (( DETECT_ATTEMPT < MAX_DETECT_ATTEMPTS )); then
@@ -271,6 +276,8 @@ jobs:
           WINDOWS_SERIES: ${{ needs.detect.outputs.windows_series }}
           VERSION: ${{ needs.detect.outputs.version }}
           NEXT_VERSION: ${{ needs.detect.outputs.next_version }}
+          YT_DLP_VERSION: ${{ needs.detect.outputs.yt_dlp_version }}
+          RELEASED_YT_DLP_VERSION: ${{ needs.detect.outputs.released_yt_dlp_version }}
           RELEASE_SHA: ${{ needs.detect.outputs.release_sha }}
           PIN_BLOB: ${{ needs.detect.outputs.pin_blob }}
           CANDIDATE: ${{ runner.temp }}/pin/ffmpeg.json
@@ -442,12 +449,19 @@ jobs:
               echo "::error::__version__ on master is ${current}, not ${VERSION} as detect read it — not bumping"
               exit 1
             fi
+            yt_dlp_note=""
+            if [[ "${YT_DLP_VERSION}" != "${RELEASED_YT_DLP_VERSION}" ]]; then
+              yt_dlp_note=" v${VERSION} bundles yt-dlp ${RELEASED_YT_DLP_VERSION}."
+            fi
             sed -i "s/^__version__ = \"${VERSION}\"$/__version__ = \"${NEXT_VERSION}\"/" "${version_file}"
             if [[ "$(read_version)" != "${NEXT_VERSION}" ]]; then
               echo "::error::could not write __version__ = \"${NEXT_VERSION}\" to ${version_file}"
               exit 1
             fi
-            body=$(printf '%s\n\n%s\n' "Patch release that bundles ffmpeg ${bundled}. It contains only the version bump." "${run_url}")
+            body=$(printf '%s\n\n%s\n\n%s\n' \
+              "Patch release that bundles ffmpeg ${bundled} and yt-dlp ${YT_DLP_VERSION}.${yt_dlp_note} It contains only the version bump." \
+              "Before publishing the Release, check the yt-dlp version its tag pins with a full-length download on a local machine (step 4 of the section \"Release procedure\" of vendor/py-analyze-common/AGENTS.md)." \
+              "${run_url}")
             land "${branch}" "chore: update the version to v${NEXT_VERSION}" "${body}" "${version_file}"
             echo "the CI run of the merge on master starts tag-release.yml for v${NEXT_VERSION}"
           elif [[ -n "${RELEASE_SHA}" ]]; then

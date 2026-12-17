@@ -330,6 +330,10 @@ if [ "$1 $2 $3" != "-m analyze_common.ffmpeg_release detect" ]; then
   echo "fake python: unexpected $*" >&2
   exit 99
 fi
+if [[ " $* " != *" --pyproject pyproject.toml "* ]]; then
+  echo "fake python: detect was not given the app's pyproject.toml: $*" >&2
+  exit 98
+fi
 echo run >> "$FAKE_DETECT_CALLS"
 out=""
 while [ $# -gt 0 ]; do
@@ -482,7 +486,8 @@ run_land() {
   mkdir "$work/land-process"
   git clone -q --depth 1 "file://$work/remote.git" "$work/land" 2>/dev/null
   if out=$(cd "$work/land" && env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL \
-    SERIES=9.0 WINDOWS_SERIES=9.0 PIN_BLOB="$base_pin_blob" "$@" FAKE_PIN_FILE="$pin_file" PATH="$work/bin:$PATH" LAND_DIR="$work/land-process" FAKE_STATE="$work/state.json" \
+    SERIES=9.0 WINDOWS_SERIES=9.0 PIN_BLOB="$base_pin_blob" YT_DLP_VERSION=2026.1.3 RELEASED_YT_DLP_VERSION=2026.1.3 \
+    "$@" FAKE_PIN_FILE="$pin_file" PATH="$work/bin:$PATH" LAND_DIR="$work/land-process" FAKE_STATE="$work/state.json" \
     FAKE_REMOTE="$work/remote.git" FAKE_APP_TOKEN="$app_token" FAKE_GITHUB_TOKEN="$github_token" \
     FAKE_APP_SLUG="$app_slug" FAKE_BOT_ID="$bot_id" GH_TOKEN="$github_token" APP_TOKEN="$app_token" \
     APP_SLUG="$app_slug" PIN_UPDATE="$pin_update" BUMP="$bump" VERSION=1.4.1 NEXT_VERSION=1.4.2 \
@@ -572,20 +577,21 @@ check_texts() {
   fi
 }
 
-count=$((count + 1))
-if [ "$(yq '.jobs.detect.outputs.windows_series' "$workflow_path")" = '${{ steps.detect.outputs.windows_series }}' ] \
-  && [ "$(yq '.jobs.detect.outputs.series' "$workflow_path")" = '${{ steps.detect.outputs.series }}' ] \
-  && [ "$(yq '.jobs.land.steps[] | select(.name == "Land 🛬") | .env.WINDOWS_SERIES' "$workflow_path")" = '${{ needs.detect.outputs.windows_series }}' ] \
-  && [ "$(yq '.jobs.land.steps[] | select(.name == "Land 🛬") | .env.SERIES' "$workflow_path")" = '${{ needs.detect.outputs.series }}' ]; then
-  echo "ok   wiring: land reads the macOS and the Windows series detect reports"
-else
-  failures=$((failures + 1))
-  echo "FAIL wiring: the series or windows_series of detect's outputs or of land's env changed"
-fi
+for output in series windows_series yt_dlp_version released_yt_dlp_version; do
+  count=$((count + 1))
+  land_variable=$(printf '%s' "$output" | tr '[:lower:]' '[:upper:]')
+  if [ "$(yq ".jobs.detect.outputs.${output}" "$workflow_path")" = "\${{ steps.detect.outputs.${output} }}" ] \
+    && [ "$(yq ".jobs.land.steps[] | select(.name == \"Land 🛬\") | .env.${land_variable}" "$workflow_path")" = "\${{ needs.detect.outputs.${output} }}" ]; then
+    echo "ok   wiring: land reads the ${output} detect reports"
+  else
+    failures=$((failures + 1))
+    echo "FAIL wiring: ${output} of detect's outputs or ${land_variable} of land's env changed"
+  fi
+done
 
 check_texts "a pin with one series for both OSes names it once" "build: update the bundled ffmpeg to 9.0" \
   "the Apple Silicon build of 9.0 from semnil/ffmpeg-macos-build and the 9.0 series of BtbN/FFmpeg-Builds." "Windows bundles" \
-  "Patch release that bundles ffmpeg 9.0. "
+  "Patch release that bundles ffmpeg 9.0 and yt-dlp 2026.1.3. It contains only the version bump."
 
 run_land true true "" SERIES=9.1 WINDOWS_SERIES=9.0
 check "a pin whose Windows series stays behind lands under both series" \
@@ -598,13 +604,13 @@ check "a pin whose Windows series stays behind lands under both series" \
 check_texts "a pin whose Windows series stays behind names both series" \
   "build: update the bundled ffmpeg to 9.1 on macOS and 9.0 on Windows" \
   "BtbN/FFmpeg-Builds has no win64 gpl build of the 9.1 series yet, so Windows bundles 9.0." "the 9.1 series of BtbN" \
-  "Patch release that bundles ffmpeg 9.1 on macOS and 9.0 on Windows. "
+  "Patch release that bundles ffmpeg 9.1 on macOS and 9.0 on Windows and yt-dlp 2026.1.3. It contains only the version bump."
 
 run_land false true "" SERIES=9.1 WINDOWS_SERIES=9.0
 count=$((count + 1))
 if [ "$land_status" -eq 0 ] \
   && [ "$(jq -r '[.prs[] | select(.number > 10) | .head | sub("-7-1$"; "")] | join(" ")' "$work/state.json")" = ffmpeg-watch/bump-v1.4.2 ] \
-  && [[ "$(jq -r '.prs[] | select(.number > 10) | .body' "$work/state.json")" == "Patch release that bundles ffmpeg 9.1 on macOS and 9.0 on Windows. "* ]]; then
+  && [[ "$(jq -r '.prs[] | select(.number > 10) | .body' "$work/state.json")" == "Patch release that bundles ffmpeg 9.1 on macOS and 9.0 on Windows and yt-dlp 2026.1.3. "* ]]; then
   echo "ok   a bump resumed on its own while Windows stays behind names both series"
 else
   failures=$((failures + 1))
@@ -612,11 +618,22 @@ else
   jq -r '.prs[] | select(.number > 10) | "     \(.head) | \(.body | split("\n")[0])"' "$work/state.json"
 fi
 
-run_land false true ""
-check "a bump left by an earlier run lands on its own" \
+run_land false true "" RELEASED_YT_DLP_VERSION=2026.1.2
+check "a bump without a new ffmpeg pin lands on its own" \
   "exit=0" "master=Merge pull request #11 from o/ffmpeg-watch/bump-v1.4.2-7-1" "version=1.4.2" "pin=8.1" \
   "pr ffmpeg-watch/bump-v1.4.2 MERGED opened_by=${app_token} merged_by=${app_token}" \
   "dispatches=" "push_ci_on_last_merge=1" "$author"
+
+count=$((count + 1))
+bump_body=$(jq -r '.prs[] | select(.number > 10) | .body' "$work/state.json")
+if [[ "$bump_body" == "Patch release that bundles ffmpeg 9.0 and yt-dlp 2026.1.3. v1.4.1 bundles yt-dlp 2026.1.2. It contains only the version bump."* ]] \
+  && [[ "$bump_body" == *"Before publishing the Release, check the yt-dlp version its tag pins with a full-length download "* ]]; then
+  echo "ok   a bump for a yt-dlp pin names both yt-dlp versions and the check before publishing"
+else
+  failures=$((failures + 1))
+  echo "FAIL a bump for a yt-dlp pin must name both yt-dlp versions and the check before publishing"
+  printf '%s\n' "$bump_body" | sed 's/^/     | /'
+fi
 
 run_land false false "$base"
 check "a version without its tag dispatches tag-release.yml with release_sha" \

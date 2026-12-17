@@ -193,7 +193,7 @@ The steps are in the "Releasing a consumer" section of `vendor/py-analyze-common
 
 What the release jobs install, the commands that regenerate `requirements/*.txt` and what fails when they are not regenerated are in the section of the same name in `vendor/py-analyze-common/AGENTS.md`.
 
-### Patch release for an ffmpeg update
+### Automatic patch release
 
 What `.github/workflows/ffmpeg-watch.yml` does daily, and its prerequisite, are in the section of the same name in `vendor/py-analyze-common/AGENTS.md`.
 
