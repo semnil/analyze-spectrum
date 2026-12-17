@@ -25,8 +25,8 @@ run-name: ffmpeg watch 🔭
 # reports after the runs), and waits for that merge. The merge of the bump starts CI on master, and the CI run of that push starts
 # tag-release.yml, which tags the bump and starts release.yaml. When __version__ has no tag yet (the CI run of the
 # bump's merge failed, for example), detect reports the commit that set it (release_sha) and land dispatches
-# tag-release.yml with that. The draft Release is published by hand, after a check of its yt-dlp (step 4 of the section
-# "Release procedure" of vendor/py-analyze-common/AGENTS.md).
+# tag-release.yml with that. The draft Release is published by hand (step 4 of the section "Release procedure" of
+# vendor/py-analyze-common/AGENTS.md).
 #
 # When no address of a host accepts the connection from detect's runner (analyze_common.ffmpeg_release exits 3),
 # detect passes with a warning and retry dispatches this workflow on master with detect_attempt one higher, so the next
@@ -458,9 +458,8 @@ jobs:
               echo "::error::could not write __version__ = \"${NEXT_VERSION}\" to ${version_file}"
               exit 1
             fi
-            body=$(printf '%s\n\n%s\n\n%s\n' \
+            body=$(printf '%s\n\n%s\n' \
               "Patch release that bundles ffmpeg ${bundled} and yt-dlp ${YT_DLP_VERSION}.${yt_dlp_note} It contains only the version bump." \
-              "Before publishing the Release, check the yt-dlp version its tag pins with a full-length download on a local machine (step 4 of the section \"Release procedure\" of vendor/py-analyze-common/AGENTS.md)." \
               "${run_url}")
             land "${branch}" "chore: update the version to v${NEXT_VERSION}" "${body}" "${version_file}"
             echo "the CI run of the merge on master starts tag-release.yml for v${NEXT_VERSION}"
