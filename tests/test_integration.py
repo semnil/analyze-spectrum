@@ -374,7 +374,7 @@ class TestLoadEndpoint:
         assert len(resp["items"]) == 2
 
     def test_load_compare_json_rejected(self, _server, wav_file, wav_file_b, tmp_path):
-        """Compare result JSON is no longer supported for loading."""
+        """/load answers 400 to a comparison result."""
         base, gui_mod = _server
         _, raw = _post(base, "/compare", {"sources": [wav_file, wav_file_b]})
         data = [e for e in _parse_ndjson(raw) if e["type"] == "compare_result"][0]["data"]
