@@ -139,7 +139,7 @@ Rules from those sections:
 
 ### yt-dlp version pin
 
-`pyproject.toml` has an exact pin `yt-dlp==<version>`. Who updates it, why it is pinned and the check before a release are in the "yt-dlp version pin" section of `vendor/py-analyze-common/AGENTS.md`.
+`pyproject.toml` has an exact pin `yt-dlp==<version>`. Who updates it, why it is pinned and how to look into a reported download failure are in the "yt-dlp version pin" section of `vendor/py-analyze-common/AGENTS.md`.
 
 ### macOS is Apple Silicon (arm64) only (v1.3.0+)
 

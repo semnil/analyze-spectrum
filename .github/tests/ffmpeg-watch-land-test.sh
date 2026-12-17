@@ -626,12 +626,11 @@ check "a bump without a new ffmpeg pin lands on its own" \
 
 count=$((count + 1))
 bump_body=$(jq -r '.prs[] | select(.number > 10) | .body' "$work/state.json")
-if [[ "$bump_body" == "Patch release that bundles ffmpeg 9.0 and yt-dlp 2026.1.3. v1.4.1 bundles yt-dlp 2026.1.2. It contains only the version bump."* ]] \
-  && [[ "$bump_body" == *"Before publishing the Release, check the yt-dlp version its tag pins with a full-length download "* ]]; then
-  echo "ok   a bump for a yt-dlp pin names both yt-dlp versions and the check before publishing"
+if [[ "$bump_body" == "Patch release that bundles ffmpeg 9.0 and yt-dlp 2026.1.3. v1.4.1 bundles yt-dlp 2026.1.2. It contains only the version bump."* ]]; then
+  echo "ok   a bump for a yt-dlp pin names both yt-dlp versions"
 else
   failures=$((failures + 1))
-  echo "FAIL a bump for a yt-dlp pin must name both yt-dlp versions and the check before publishing"
+  echo "FAIL a bump for a yt-dlp pin must name both yt-dlp versions"
   printf '%s\n' "$bump_body" | sed 's/^/     | /'
 fi
 
