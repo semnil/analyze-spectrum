@@ -931,7 +931,7 @@ numpy に読み込み、scipy.signal.welch で処理する。メモリの制約�
 - `meta.duration_min`: `--duration` が中盤から切り出した分数。音源の全体を解析したときは無い。ffprobe がその分数以下の長さと見積もった音源もこれに含まれ、そのとき ffmpeg は音源の末尾まで読む (py-analyze-common の `compute_middle()`)。比較は、トラックのどれかが切り出されていればこれを持つ。`/load` はこれを持つ結果をキャッシュに入れない ([結果キャッシュ](#結果キャッシュ))
 - 互換性は**バージョン番号ではなく、フィールドがあるかどうかで判定する**。描画に必要なフィールドの一覧の唯一の定義元は `analysis.py` の `missing_result_fields()` で、`spectrum.freqs` / `spectrum.psd_db` / `bands.centers` / `bands.energy_db` / `summary.band_energy` の各バンドを見る。数値の指標の欠けは対象にしない (画面は `?` と表示する)
 - フィールドの欠けた単一ファイルには `schema_outdated` フラグを返し、キャッシュに登録しない (解析し直すと最新の形式になる)。複数ファイルの読み込みでも、フィールドの欠けたものはキャッシュに登録しない
-- Compare の JSON の保存と読み込みは削除した (単体解析の結果のみ)
+- GUI が JSON として保存し、読み込むのは、単体解析の結果だけ。`/load` は、比較の結果 (`tracks` を持つファイル) に 400 を返す
 
 ## テスト
 

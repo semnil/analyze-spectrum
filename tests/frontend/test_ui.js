@@ -642,8 +642,8 @@ function makeNdjsonResponse(type, data) {
   resetState();
   urlInput.value = "A.wav"; addBtn.click();
   urlInput.value = "B.wav"; addBtn.click();
-  // urlInput is empty after second add. Auto-collapse was removed so the
-  // remaining track stays visible in the queue.
+  // urlInput is empty after second add. The remaining track stays visible in
+  // the queue.
   document.querySelectorAll(".track-btn.remove")[1].click();
   assertEqual(compareSources.length, 1, "One track remains in queue");
   assertEqual(compareSources[0], "A.wav", "Remaining track is A");
