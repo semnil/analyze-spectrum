@@ -350,12 +350,24 @@ jobs:
           # merge_when_required <pr> <sha>: hand the merge of <sha> to GitHub's auto-merge with the App's token and wait
           # for it. GitHub merges once every check the ruleset requires has passed, codecov/project included, which
           # Codecov reports after the runs and which `gh pr checks` does not list before it reports. A required check
-          # that fails, a pull request closed without merging, and ten minutes without a merge each stop land. The
-          # wait between polls runs in the background, so the SIGINT ends it at once.
+          # that fails, a pull request closed without merging, and ten minutes without a merge each stop land.
+          # The call runs up to three times, ten seconds apart, and land stops when the third attempt fails: gh enables
+          # auto-merge when the pull request it read cannot merge yet and merges it itself when it can, and GitHub
+          # refuses to enable auto-merge on a pull request whose last required check passed after gh read it. The
+          # waits between attempts and between polls run in the background, so the SIGINT ends them at once.
           merge_when_required() {
-            local pr="$1" sha="$2" state checks
+            local pr="$1" sha="$2" state checks attempt
             auto_merge_pr="${pr}"
-            GH_TOKEN="${APP_TOKEN}" gh pr merge "${pr}" --auto --merge --match-head-commit "${sha}"
+            for attempt in 1 2 3; do
+              GH_TOKEN="${APP_TOKEN}" gh pr merge "${pr}" --auto --merge --match-head-commit "${sha}" && break
+              if [[ "${attempt}" -eq 3 ]]; then
+                echo "::error::could not hand the merge of #${pr} to GitHub in 3 attempts"
+                return 1
+              fi
+              echo "::warning::attempt ${attempt} of 3 to hand the merge of #${pr} to GitHub failed, running it again in 10 seconds"
+              sleep 10 &
+              wait "$!"
+            done
             for _ in $(seq 60); do
               state=$(gh pr view "${pr}" --json state --jq .state)
               case "${state}" in

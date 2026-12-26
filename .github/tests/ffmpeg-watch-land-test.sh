@@ -4,11 +4,12 @@
 # CI and dependabot-auto-merge.yml and a pull_request_target run of workflow-checks.yml, one GITHUB_TOKEN opens gets
 # pull_request runs that wait for an approval and no pull_request_target run, a merge needs the three required checks
 # and codecov/project, which reports only after land has polled the pull request (CODECOV_AFTER polls; CODECOV=failure
-# reports a failure, CODECOV=never reports nothing), auto-merge merges once they have all passed, and a merge with the
-# App's token starts a push run of CI on master. VIEW_FAIL fails every poll of a pull request's state, AUTO_FAIL fails
-# the call that enables auto-merge after enabling it, DISABLE_FAIL fails turning it off, and LAND_SIGNAL cancels land
-# during its first wait between polls (the sleep stub below). It asserts what lands on master, which token
-# opened and merged each pull request, and what land dispatched. It also checks that a queued detect reads the
+# reports a failure, CODECOV=never reports nothing), auto-merge merges once they have all passed, `gh pr merge --auto`
+# merges at once when they already have, and a merge with the App's token starts a push run of CI on master. VIEW_FAIL
+# fails every poll of a pull request's state, AUTO_FAIL fails the call that enables auto-merge after enabling it,
+# CODECOV_RACE makes codecov/project pass on each pull request between the first such call's read of it and its
+# request, which GitHub then refuses, DISABLE_FAIL fails turning auto-merge off, and LAND_SIGNAL cancels land during
+# its first wait (the sleep stub below). It asserts what lands on master, which token opened and merged each pull request, and what land dispatched. It also checks that a queued detect reads the
 # updated pin, version and tags from master after an earlier run completes, that smoke uses its recorded commit, that
 # the detect step hands the next attempt to retry when the CLI exits 3, and that retry dispatches it with GITHUB_TOKEN.
 # PIN_AFTER_MERGE makes the fake gh commit that pin to master right after it merges the pin pull request, as another
@@ -106,6 +107,8 @@ def checks_pass(state, sha):
 
 def codecov(state, sha):
     """codecov/project on sha: None until it reports, then its conclusion."""
+    if sha in state.get("raced", []):
+        return "success"
     outcome = os.environ.get("CODECOV", "success")
     if outcome == "never" or state["polls"].get(sha, 0) < int(os.environ.get("CODECOV_AFTER", "2")):
         return None
@@ -217,6 +220,12 @@ def main():
         master = git("rev-parse", "refs/heads/master")
         if head != opts.get("--match-head-commit") or git("merge-base", master, head) != master:
             print("the base branch policy prohibits the merge", file=sys.stderr)
+            status = 1
+        elif "--auto" in opts and checks_pass(state, head) and codecov(state, head) == "success":
+            merge_pr(state, pr, head, token)
+        elif "--auto" in opts and os.environ.get("CODECOV_RACE"):
+            state.setdefault("raced", []).append(head)
+            print("GraphQL: Pull request Pull request is in clean status (enablePullRequestAutoMerge)", file=sys.stderr)
             status = 1
         elif "--auto" in opts:
             pr["auto"] = token
@@ -704,6 +713,41 @@ else
   echo "FAIL every merge must be an auto-merge of the head commit with the App's token: ${merges}"
 fi
 
+# check_attempts <name> <attempts>: how many times land asked GitHub to merge each pull request, in the order of
+# their numbers.
+check_attempts() {
+  local got
+  count=$((count + 1))
+  got=$(jq -r '[.calls[].args | select(.[0] == "pr" and .[1] == "merge" and index("--auto") != null) | .[2]]
+    | group_by(tonumber) | map("#\(.[0]) \(length)") | join(" ")' "$work/state.json")
+  if [ "$got" = "$2" ]; then
+    echo "ok   $1: ${got}"
+  else
+    failures=$((failures + 1))
+    echo "FAIL $1: expected ${2}, got ${got}"
+  fi
+}
+
+# codecov/project passes between gh's read of the pull request and its request to enable auto-merge.
+want_error="is in clean status (enablePullRequestAutoMerge)"
+run_land true true "" CODECOV=never CODECOV_RACE=1
+check "a last required check that passes while land enables the auto-merge does not stop land" \
+  "exit=0" \
+  "master=Merge pull request #11 from o/ffmpeg-watch/pin-9.0-9.0-7-1 | Merge pull request #12 from o/ffmpeg-watch/bump-v1.4.2-7-1" \
+  "version=1.4.2" "pin=9.0" \
+  "pr ffmpeg-watch/pin-9.0-9.0 MERGED opened_by=${app_token} merged_by=${app_token}" \
+  "pr ffmpeg-watch/bump-v1.4.2 MERGED opened_by=${app_token} merged_by=${app_token}" \
+  "dispatches=" "push_ci_on_last_merge=1" "$author" "$author"
+check_attempts "a refused auto-merge is asked for once more" "#11 2 #12 2"
+
+# codecov/project has passed before land asks for the merge.
+run_land false true "" CODECOV_AFTER=0
+check "a pull request whose required checks have all passed merges on the first call" \
+  "exit=0" "master=Merge pull request #11 from o/ffmpeg-watch/bump-v1.4.2-7-1" "version=1.4.2" "pin=8.1" \
+  "pr ffmpeg-watch/bump-v1.4.2 MERGED opened_by=${app_token} merged_by=${app_token}" \
+  "dispatches=" "push_ci_on_last_merge=1" "$author"
+check_attempts "a pull request that can merge is asked for once" "#11 1"
+
 # late_success <name>: once land has stopped, codecov/project passes on #11; nothing may merge it, since land turned
 # its auto-merge off before stopping.
 late_success() {
@@ -744,12 +788,27 @@ check "a poll that fails after the auto-merge is enabled stops land" \
   "pr ffmpeg-watch/pin-9.0-9.0 OPEN opened_by=${app_token} merged_by=null" "dispatches=" "$author"
 late_success "a poll that fails after the auto-merge is enabled"
 
-want_error="HTTP 502"
+want_error="could not hand the merge of #11 to GitHub in 3 attempts"
 run_land true true "" CODECOV=never AUTO_FAIL=1
 check "a call that enables the auto-merge and then fails stops land" \
   "exit=nonzero" "master=" "version=1.4.1" "pin=8.1" \
   "pr ffmpeg-watch/pin-9.0-9.0 OPEN opened_by=${app_token} merged_by=null" "dispatches=" "$author"
+check_attempts "a call that keeps failing stops land on the third attempt" "#11 3"
 late_success "a call that enables the auto-merge and then fails"
+
+want_error="attempt 1 of 3 to hand the merge of #11 to GitHub failed"
+run_land true true "" CODECOV=never AUTO_FAIL=1 LAND_SIGNAL=1
+check "a job cancelled between two attempts to enable the auto-merge stops land" \
+  "exit=nonzero" "master=" "version=1.4.1" "pin=8.1" \
+  "pr ffmpeg-watch/pin-9.0-9.0 OPEN opened_by=${app_token} merged_by=null" "dispatches=" "$author"
+count=$((count + 1))
+if [ "$land_status" -eq 130 ]; then
+  echo "ok   a job cancelled between two attempts: land ends at the SIGINT, before the SIGTERM"
+else
+  failures=$((failures + 1))
+  echo "FAIL a job cancelled between two attempts: land must end at the SIGINT, before the SIGTERM (status=${land_status})"
+fi
+late_success "a job cancelled between two attempts to enable the auto-merge"
 
 run_land true true "" CODECOV=never LAND_SIGNAL=1
 check "a job cancelled while land waits stops land" \
