@@ -2,16 +2,16 @@
   "macos_arm64": {
     "series": "9.1",
     "ffmpeg": {
-      "url": "https://github.com/semnil/ffmpeg-macos-build/releases/download/v9.1-4/ffmpeg.zip",
-      "sha256": "38cff2783773feea2dac600fb50d04bbaad7f5192f6faf883ed2f0968134b014"
+      "url": "https://github.com/semnil/ffmpeg-macos-build/releases/download/v9.1-5/ffmpeg.zip",
+      "sha256": "c84ff52a4e888aa1a9a7ad1435d8c821370d1a01bdd695c124303c3176722893"
     },
     "ffprobe": {
-      "url": "https://github.com/semnil/ffmpeg-macos-build/releases/download/v9.1-4/ffprobe.zip",
-      "sha256": "4d113e40d5fdcbbd7f1fd91f036a6828e420a37e8f2eb60fea30bcd8b92b48fb"
+      "url": "https://github.com/semnil/ffmpeg-macos-build/releases/download/v9.1-5/ffprobe.zip",
+      "sha256": "25f90fd7a2aedd498b0e94b444cb088e0e898d737e45c03347f3be02d767dd18"
     },
     "notices": {
-      "url": "https://github.com/semnil/ffmpeg-macos-build/releases/download/v9.1-4/NOTICES.txt",
-      "sha256": "0cdf7daa8a7417287cbb2f55fb8176ddec2165ebe4057968afd3f1152ae2fcd1"
+      "url": "https://github.com/semnil/ffmpeg-macos-build/releases/download/v9.1-5/NOTICES.txt",
+      "sha256": "672b7a9c23ecc61b286904acc90cfda84604b7d454aad6ea9b0ad55057507114"
     }
   },
   "windows_x64": {
