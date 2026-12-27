@@ -8,9 +8,9 @@ analyze-spectrum is a desktop tool that analyzes the frequency spectrum of a You
 and verifies whether equalizer (EQ) processing is appropriate.
 It runs as a command-line interface (CLI) tool and as a Windows / macOS graphical user interface (GUI) application.
 
-The GUI is built from pywebview (WebView2 / WebKit) + a local Hypertext Transfer Protocol (HTTP) server, which streams its progress and result as newline-delimited JavaScript Object Notation (JSON) lines (NDJSON).
+The graphical interface uses pywebview (WebView2 / WebKit) and a local Hypertext Transfer Protocol (HTTP) server. The server sends each progress update or result as a JavaScript Object Notation (JSON) object on its own line. This format is called newline-delimited JSON (NDJSON).
 It shares py-analyze-common (`vendor/py-analyze-common`) with its sister tool analyze-loudness.
-The audio of a Uniform Resource Locator (URL) comes from yt-dlp's Python application programming interface (API), and ffmpeg turns every source into pulse-code modulation (PCM) samples.
+When the input is a Uniform Resource Locator (URL), the app uses the yt-dlp Python application programming interface (API) to download the audio. For both downloads and local files, ffmpeg converts the audio to pulse-code modulation (PCM) samples.
 
 ```mermaid
 graph LR
@@ -827,7 +827,7 @@ graph LR
 
 #### CLI dependencies
 
-- `yt-dlp` — downloading URLs (through the Python API)
+- `yt-dlp` — downloading audio from URLs (through the Python API)
 - `ffmpeg` / `ffprobe` — PCM conversion, getting the duration, detecting the channel count
 - `numpy`, `scipy` — spectral analysis
 - `pytest`, `pytest-cov` — development dependencies
