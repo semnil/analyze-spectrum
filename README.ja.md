@@ -18,7 +18,7 @@ YouTube 動画またはローカル音声ファイルの周波数スペクトル
 - **Low/Intelligibility 比**: ANSI S3.5-1997 ベースの低域/明瞭度バランス評価
 - **High-Pass Filter (HPF) 推定**: -3dB/-6dB ポイント + ロールオフ傾斜
 - **A/B 比較**: 最初のトラックに対する各トラックの Transfer Function (PSD 差分) 計算。GUI では最大 6 トラック
-- **イコライザー (EQ) 推定**: Transfer Function からプリアンプとピーキングフィルタ (周波数・ゲイン・Q) を推定して表で表示 (CLI は `--eq-bands` でバンド数の上限を指定)
+- **イコライザー (EQ) 推定**: Transfer Function からプリアンプとピーキングフィルター (周波数・ゲイン・Q) を推定して表で表示 (CLI は `--eq-bands` でバンド数の上限を指定)
 - **GUI**: pywebview + ローカル HTTP サーバーによるデスクトップアプリ。単体分析を JSON と画像で、比較を画像で保存し、保存済みの単体分析の JSON を読み込む
 - **5 種のチャート**: PSD overlay, 1/3 oct bars, Transfer function, Low-end detail, Mid-high detail
 - インストール版 (Windows / macOS) のアプリの**自動更新** (確認してから更新する。起動時の確認は設定で止められる)
@@ -65,7 +65,7 @@ analyze-spectrum ./recording.m4a --json --output-dir ./results
 
 #### 出力例
 
-`analyze-spectrum recording.wav eq_v1.wav --eq-bands 2` の標準出力。`recording.wav` はピンクノイズ、`eq_v1.wav` は同じノイズに 120 Hz のハイパスフィルタを掛けたもの。
+`analyze-spectrum recording.wav eq_v1.wav --eq-bands 2` の標準出力。`recording.wav` はピンクノイズ、`eq_v1.wav` は同じノイズに 120 Hz のハイパスフィルターを掛けたもの。
 
 ```
   [recording]
@@ -239,7 +239,7 @@ graph LR
     docs --> docs_arch["architecture.md"]
     docs --> docs_arch_ja["architecture.ja.md"]
     docs --> docs_shot["screenshot.png"]
-    root --> vend["vendor/py-analyze-common/<br>共有ライブラリ (git submodule)"]
+    root --> vend["vendor/py-analyze-common/<br>共有ライブラリー (git submodule)"]
     root --> r_build["build.py<br>ビルドスクリプト (アセットのダウンロード + PyInstaller + Inno Setup / DMG)"]
     root --> r_spec["analyze-spectrum.spec<br>PyInstaller の spec"]
     root --> r_iss["installer.iss<br>Inno Setup のスクリプト"]

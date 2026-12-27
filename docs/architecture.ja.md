@@ -8,9 +8,9 @@ analyze-spectrum は YouTube 動画またはローカル音声ファイルの周
 イコライザー (EQ) 処理の妥当性を検証するデスクトップツールである。
 コマンドラインインターフェース (CLI) のツールと、Windows / macOS のグラフィカルユーザーインターフェース (GUI) アプリケーションとして動く。
 
-GUI は pywebview (WebView2 / WebKit) + ローカルの Hypertext Transfer Protocol (HTTP) サーバーの構成で、サーバーは進捗と結果を、1 行に 1 つの JavaScript Object Notation (JSON) を置いた形式 (NDJSON、newline-delimited JSON) でストリーミングする。
+画面の表示には pywebview (WebView2 / WebKit) を使う。ローカルの Hypertext Transfer Protocol (HTTP) サーバーは、進捗と解析結果を JavaScript Object Notation (JSON) 形式で順次返す。1 行に 1 個の JSON オブジェクトを送るこの形式を newline-delimited JSON (NDJSON) と呼ぶ。
 姉妹ツール analyze-loudness と py-analyze-common (`vendor/py-analyze-common`) を共有する。
-Uniform Resource Locator (URL) の音声は yt-dlp の Python のアプリケーションプログラミングインターフェース (API) で取得し、どのソースも ffmpeg で pulse-code modulation (PCM) のサンプルにする。
+入力がウェブ上のアドレス (Uniform Resource Locator、URL) の場合、アプリは yt-dlp の Python 用アプリケーションプログラミングインターフェース (API) を使って音声をダウンロードする。ダウンロードした音声もローカルファイルの音声も、ffmpeg でパルス符号変調 (PCM) のサンプルに変換する。
 
 ```mermaid
 graph LR
@@ -141,7 +141,7 @@ graph LR
     t --> t_int["test_integration.py<br>HTTP の統合テスト (実際の HTTPServer、pywebview なし)"]
     t --> t_cache["test_cache_failures.py<br>実際の HTTP ハンドラーを通したキャッシュのフォールバックと解析の失敗"]
     t --> t_dlg["test_dialog_busy.py<br>ネイティブダイアログの排他 (_dialog_lock)"]
-    t --> t_ffb["test_ffmpeg_binary.py<br>PATH の ffmpeg / ffprobe をアプリの PCM 変換と ffprobe の読み取りで確かめる<br>(EXPECT_FFMPEG_DIR で同梱バイナリを指定)"]
+    t --> t_ffb["test_ffmpeg_binary.py<br>PATH の ffmpeg / ffprobe をアプリの PCM 変換と ffprobe の読み取りで確かめる<br>(EXPECT_FFMPEG_DIR で同梱バイナリーを指定)"]
     t --> t_rwf["test_release_workflow.py<br>release.yaml が配布物に入った ffmpeg / ffprobe に test_ffmpeg_binary.py を通すこと、<br>書き込めるのは create-release だけでそこでは Python を動かさないこと、更新用の署名鍵を持つジョブは<br>読み取り権限だけでハッシュで固定した yt-dlp だけを入れること、Developer ID の署名 ID を<br>codesign の直前に取り込み、codesign の終わりに消すこと、リリースのジョブがパッケージを<br>requirements/*.txt からだけ入れ、ビルドの道具を SHA256 を照合してから入れること、<br>requirements/release.txt が pyproject.toml を満たすこと、各 requirements/*.txt を自分の固定値を制約にして解き直すと、<br>ちょうどそのファイルが固定しているパッケージに、同じ環境マーカーでなること<br>(py-analyze-common の analyze_common.testing.release_workflow を動かす)"]
     t --> t_tpl["test_third_party_licenses.py<br>THIRD_PARTY_LICENSES.txt が書く OS ごとの ffmpeg のライセンスと macOS のビルドのソースの在りか、<br>macOS のビルドがリンクするライブラリーの項目、そこが指すライセンスの全文と、<br>それを同梱する spec / installer.iss (analyze_common.testing.third_party_licenses を動かす)、spec が build_assets/ffmpeg.json を THIRD_PARTY_LICENSES.txt と同じ階層に同梱すること、<br>macOS では libopus と dav1d の項目が指す ffmpeg-NOTICES.txt も同梱すること"]
     t --> t_font["test_chart_font.py<br>スクリプトが自分でフォントを名指ししないこと (analyze_common.testing.chart_font を動かす)"]
@@ -213,7 +213,7 @@ flowchart TD
 
 1. **PCM 抽出**: mono (`pan=mono|c0=0.5*c0+0.5*c1`、レベルを保つ) + stereo (True Peak 用)
 2. **Welch PSD**: `scipy.signal.welch(data, fs=48000, nperseg=4096, noverlap=2048)`
-3. **1/3 オクターブバンド解析**: 25Hz-10kHz (27 バンド)。FFT ビンの無いバンド (このパラメータでは 40Hz) は PSD の補間で推定する
+3. **1/3 オクターブバンド解析**: 25Hz-10kHz (27 バンド)。FFT ビンの無いバンド (このパラメーターでは 40Hz) は PSD の補間で推定する
 4. **Band energy**: Sub (20-80Hz), Low (80-200Hz), Low-Mid (200-500Hz), Mid (500-2kHz), Presence (2-5kHz), Air (5-10kHz)
 5. **レベルの指標**: RMS (dBFS)、True Peak (dBTP、ITU-R BS.1770 の 4 倍オーバーサンプリング)、Crest Factor
 6. **Low/Intelligibility ratio**: `10*log10(E[20-200Hz] / E[1-5kHz])`
@@ -224,7 +224,7 @@ flowchart TD
 11. **HPF -3dB の推定**: passband (300-600Hz) の平均から -3dB と交わる点を探す
 12. **HF Rolloff**: 中域の平均から -10dB 下がる周波数を検出する
 13. **Transfer Function**: 2 つのファイルの PSD の差 (dB)
-14. **EQ の推定**: プリアンプのゲインと最大 N 個のピーキングフィルター (RBJ biquad) を Transfer Function に当てはめる (`estimate_parametric_eq()`)。この EQ を基準トラックに掛けると、比較するトラックに近づく。1/6 オクターブで平滑化し、1/24 オクターブ刻みの対数周波数の格子に置いた差の上で、残差が最大の点にバンドを 1 つずつ足し、全パラメータを最小二乗で当てはめ直す。残差の最大が 0.5 dB を下回ったら足すのをやめる
+14. **EQ の推定**: プリアンプのゲインと最大 N 個のピーキングフィルター (RBJ biquad) を Transfer Function に当てはめる (`estimate_parametric_eq()`)。この EQ を基準トラックに掛けると、比較するトラックに近づく。1/6 オクターブで平滑化し、1/24 オクターブ刻みの対数周波数の格子に置いた差の上で、残差が最大の点にバンドを 1 つずつ足し、全パラメーターを最小二乗で当てはめ直す。残差の最大が 0.5 dB を下回ったら足すのをやめる
 
 ### PCM 変換 (モノラルへのダウンミックス)
 
@@ -233,9 +233,9 @@ ffmpeg の既定の `-ac 1` は `sqrt(2)/2 * L + sqrt(2)/2 * R` の係数を使�
 `pan=mono|c0=0.5*c0+0.5*c1` を使い、チャンネルごとのレベルを保つ。
 True Peak は ITU-R BS.1770 に従い、ステレオの PCM でチャンネルごとに別々に測る。
 
-### 解析パラメータ
+### 解析パラメーター
 
-| パラメータ | 値 | 根拠 |
+| パラメーター | 値 | 根拠 |
 |-----------|-------|-----------|
 | サンプルレート | 48000 Hz | 音声制作の標準 |
 | モノラルへのダウンミックス | `0.5*L + 0.5*R` | チャンネルごとのレベルを保つ (ffmpeg の既定の `sqrt(2)/2` は使わない) |
@@ -248,7 +248,7 @@ True Peak は ITU-R BS.1770 に従い、ステレオの PCM でチャンネル�
 | Centroid の範囲 | 80 - 8000 Hz | 音声に関わる帯域 |
 | HPF の passband の基準 | 300 - 600 Hz | 典型的な HPF より上、音声のフォルマントより下 |
 | HF Rolloff のしきい値 | -10 dB | Mid 帯域 (500-2kHz) の基準からの落ち込み |
-| True Peak のオーバーサンプリング | 4 倍 | ITU-R BS.1770。メモリを節約するため 30 秒ずつ処理する |
+| True Peak のオーバーサンプリング | 4 倍 | ITU-R BS.1770。メモリーを節約するため 30 秒ずつ処理する |
 | EQ 推定の範囲 | 20 Hz - 16 kHz (上限は 0.45 × サンプルレートも超えない) | `EQ_FIT_RANGE` |
 | EQ 推定のバンド数 | 既定 5 (CLI の `--eq-bands`) | `EQ_BANDS_DEFAULT` |
 | EQ のゲイン / Q の範囲 | ±24 dB / 0.3 - 10 | `EQ_GAIN_LIMIT_DB` / `EQ_Q_RANGE` |
@@ -356,7 +356,7 @@ sequenceDiagram
 |----------|--------|-------------|
 | `/analyze` | POST | URL またはローカルファイルのスペクトル解析。NDJSON ストリーム。結果はキャッシュに保存し、同じ source + duration にはキャッシュから返す |
 | `/compare` | POST | 複数トラックの比較解析。NDJSON ストリーム。トラックごとに個別にキャッシュし、キャッシュに無いものだけを解析する。transfer function は `_transfer_functions_from_dicts()` で計算し直す |
-| `/save` | POST | 単体解析の結果の JSON をネイティブダイアログで保存する。`source` + `duration` パラメータがあれば、キャッシュファイルから直接コピーする (再シリアライズ不要)。比較モードでは JSON を保存しない (画像のみ) |
+| `/save` | POST | 単体解析の結果の JSON をネイティブダイアログで保存する。`source` + `duration` パラメーターがあれば、キャッシュファイルから直接コピーする (再シリアライズ不要)。比較モードでは JSON を保存しない (画像のみ) |
 | `/save-image` | POST | チャートを合成した PNG (base64) を保存する |
 | `/load` | POST | 単体解析の JSON を読み込む (比較の JSON は拒否する)。複数ファイルの選択に対応する (`allow_multiple=True`)。描画に必要なフィールドが欠けた単一ファイル (`missing_result_fields()`) には `schema_outdated` フラグを返す。フィールドがすべてそろい、`meta.duration_min` の無いものだけをキャッシュに登録する。`meta.schema_version` が整数でなければ 400 |
 | `/browse` | POST | ローカルの音声ファイルをネイティブダイアログで選ぶ |
@@ -454,10 +454,10 @@ Host の検証の後、POST は Content-Type を確かめ、`/upload` では `ap
 - **単体解析**: `/analyze` の結果を一時 JSON として保存する。同じリクエストにはキャッシュから答える
 - **比較解析**: `/compare` はトラックごとにキャッシュを引く。キャッシュに無いものだけを解析し、transfer function は全トラックの dict から `_transfer_functions_from_dicts()` で計算し直す
 - **Save の最適化**: `/save` がフロントエンドから `source` + `duration` を受け取ると、キャッシュファイルを直接コピーする (再シリアライズを避ける)
-- **Load → キャッシュ登録**: `/load` で読み込んだデータ (描画に必要なフィールドがすべてあり、`meta.duration_min` の無いものだけ) はメモリ上のキャッシュに登録され、あとの解析や Compare で、セッションがその音源をまだ解析していなければ、そのデータ自身の長さのまま再利用される。Save はこれを読まない
+- **Load → キャッシュ登録**: `/load` で読み込んだデータ (描画に必要なフィールドがすべてあり、`meta.duration_min` の無いものだけ) はメモリー上のキャッシュに登録され、あとの解析や Compare で、セッションがその音源をまだ解析していなければ、そのデータ自身の長さのまま再利用される。Save はこれを読まない
 - **フロントエンドの状態の追跡**: `lastSource` と `lastDuration` が直近の解析の文脈を保ち、Save でのキャッシュの参照に使う。Load JSON で JSON を表示するとこれらは空になり、Save は画面の JSON を書き出す
 
-Load JSON で読んだ JSON は、音源をキーに、長さの指定なしでメモリ上のキャッシュに入る (`_cache_loaded()`)。同じ起動の間に自分で分析した結果を先に探す。`meta.duration_min` (CLI の `--duration`) を記録した JSON はキャッシュに入らないので、あとの分析と比較のトラックは全尺になる。ffprobe が `--duration` 以下の長さと見積もった音源は末尾まで分析して何も記録しないので、その JSON はキャッシュに入る。これを記録しない版で保存した JSON は、`duration_sec` によらずキャッシュに入り、その音源をまだ分析していなければ、短い範囲のまま答える。
+Load JSON で読んだ JSON は、音源をキーに、長さの指定なしでメモリー上のキャッシュに入る (`_cache_loaded()`)。同じ起動の間に自分で分析した結果を先に探す。`meta.duration_min` (CLI の `--duration`) を記録した JSON はキャッシュに入らないので、あとの分析と比較のトラックは全尺になる。ffprobe が `--duration` 以下の長さと見積もった音源は末尾まで分析して何も記録しないので、その JSON はキャッシュに入る。これを記録しない版で保存した JSON は、`duration_sec` によらずキャッシュに入り、その音源をまだ分析していなければ、短い範囲のまま答える。
 
 ```mermaid
 flowchart TD
@@ -499,7 +499,7 @@ sequenceDiagram
     SRV-->>FE: NDJSON: {type: "compare_result", data: {...}}
 ```
 
-Save 最適化: `/save` に `source` + `duration` パラメータが含まれる場合、
+Save 最適化: `/save` に `source` + `duration` パラメーターが含まれる場合、
 キャッシュファイルを直接コピーし再シリアライズを回避する。
 
 ### ファイルの入力
@@ -710,7 +710,7 @@ sequenceDiagram
 
 ### チャートの種類
 
-| チャート | ライブラリ | X 軸 | Y 軸 | モード |
+| チャート | ライブラリー | X 軸 | Y 軸 | モード |
 |-------|---------|--------|--------|------|
 | PSD Spectrum | uPlot | log(freq) Hz | Power dB | 単体 / 複数トラックの重ね描き |
 | 1/3 Octave | Canvas | バンド中心 Hz | Energy dB | 単体 / グループ化した棒 |
@@ -779,7 +779,7 @@ flowchart TD
 
 ### バンドルの構成
 
-Windows のバンドル (`analyze-spectrum.spec`)。macOS では同じファイルが `dist/Spectrum Analyzer.app` にあり、バイナリは `Contents/Frameworks/bin` にある。`build_assets/ffmpeg.json` がリリースの表示を指すときは、`THIRD_PARTY_LICENSES.txt` と同じ階層に `ffmpeg-NOTICES.txt` もある。
+Windows のバンドル (`analyze-spectrum.spec`)。macOS では同じファイルが `dist/Spectrum Analyzer.app` にあり、バイナリーは `Contents/Frameworks/bin` にある。`build_assets/ffmpeg.json` がリリースの表示を指すときは、`THIRD_PARTY_LICENSES.txt` と同じ階層に `ffmpeg-NOTICES.txt` もある。
 
 ```mermaid
 graph LR
@@ -827,7 +827,7 @@ graph LR
 
 #### CLI の依存
 
-- `yt-dlp` — URL のダウンロード (Python API 経由)
+- `yt-dlp` — URL で指定した音声のダウンロード (Python API 経由)
 - `ffmpeg` / `ffprobe` — PCM 変換、長さの取得、チャンネル数の検出
 - `numpy`, `scipy` — スペクトル解析
 - `pytest`, `pytest-cov` — 開発用の依存
@@ -836,7 +836,7 @@ graph LR
 
 - `pywebview` — 任意の依存 (`gui` extra)
 - `numpy`, `scipy` — スペクトル解析
-- `yt-dlp` — Python ライブラリとして同梱する (PyInstaller が自動で含める)
+- `yt-dlp` — Python ライブラリーとして同梱する (PyInstaller が自動で含める)
 - `yt-dlp-ejs` — yt-dlp が deno で動かす、YouTube のチャレンジを解くスクリプト。yt-dlp の `pin` extra の版に固定する。yt-dlp 自身の PyInstaller フック (`yt_dlp/__pyinstaller/hook-yt_dlp.py`) がその `.js` ファイルを同梱する。これが無いと yt-dlp は `n challenge solving failed: Some formats may be missing` と警告する。`tests/test_yt_dlp_ejs.py` は、その版かスクリプトが、入っている yt-dlp の受け付けるものでないときに失敗し、Dependabot は yt-dlp と yt-dlp-ejs を 1 つのプルリクエストで動かす (`.github/dependabot.yml` の `yt-dlp` グループ)
 - `certifi` — 自動更新の HTTPS 接続が使う CA 証明書 (`gui` extra。frozen の macOS アプリでは、同梱の OpenSSL が指す CA のパスが利用者の Mac に存在しない)。PyInstaller は certifi が無くても警告だけで先へ進むので、py-analyze-common の `analyze_common/build.py` の `check_prerequisites()` (`build.py` が動かす) が、certifi を import できないときにビルドを止める
 - ffmpeg, ffprobe, deno — `build_assets/bin/` から同梱する。macOS では、`build_assets/ffmpeg.json` がリリースの `NOTICES.txt` (ffmpeg / ffprobe に組み込んだ libopus と dav1d のソースファイルの著作権表示) を指すときは `build_assets/bin/ffmpeg-NOTICES.txt` も、spec が `THIRD_PARTY_LICENSES.txt` と同じ階層に同梱する
@@ -857,7 +857,7 @@ graph LR
 - POST body は 10MB 上限 (JSON)、50MB (base64 画像)、500MB (ファイルアップロード)
 - アップロードファイル名は `sanitize_filename()` (`vendor/py-analyze-common/src/analyze_common/download.py`) を通す: `\/:*?"<>|` と制御文字 0x00-0x1F を `_` に置き換え、先頭と末尾の `.` と空白を除き、Windows の予約デバイス名には先頭に `_` を付け、200 文字で切る
 - アップロード拡張子はホワイトリスト (`src/analyze_spectrum/gui.py` の `_ALLOWED_EXTENSIONS`。`.wav`, `.mp3`, `.m4a` 等)
-- duration パラメータは 0.01 分以上 240 分以下の有限の数値のみ許可 (`_parse_duration()`)
+- duration パラメーターは 0.01 分以上 240 分以下の有限の数値のみ許可 (`_parse_duration()`)
 - `/compare` の `sources` 配列は 2〜6 個の空でない文字列でなければならず、URL に見えるソース (`/analyze` の `url` も同じ) は http か https でなければならない (`_reject_bad_scheme()`)
 
 ### クロスサイトスクリプティング (XSS) 防止
@@ -900,19 +900,19 @@ PSD を補間し、帯域幅を掛けてエネルギーを推定する。
 
 scipy.signal.welch は内部でセグメント数 × 周波数ビンの中間配列を確保する。
 長尺ファイル (例: 約 4 時間で 350,058 セグメント × 2,049 ビン ≈ 5.3 GiB) では
-メモリ不足となる。
+メモリー不足となる。
 
 10 分 (28,800,000 サンプル) 単位でチャンクに分割し、各チャンクの PSD を
 平均して最終結果とする。周波数分解能は変わらない。
 
-### yt-dlp は Python API で使う (バイナリは同梱しない)
+### yt-dlp は Python API で使う (バイナリーは同梱しない)
 
-`yt_dlp.YoutubeDL` を Python ライブラリとして直接呼び、音声は `FFmpegExtractAudio` のポストプロセッサーで抽出する。バイナリを同梱しないことで、macOS 向けに codesign で署名し直すときに起きる Team ID の不一致を根本から避ける (onefile のバイナリの中の Python.framework は署名し直せず、hardened runtime に拒否される)。
+`yt_dlp.YoutubeDL` を Python ライブラリーとして直接呼び、音声は `FFmpegExtractAudio` のポストプロセッサーで抽出する。バイナリーを同梱しないことで、macOS 向けに codesign で署名し直すときに起きる Team ID の不一致を根本から避ける (onefile のバイナリーの中の Python.framework は署名し直せず、hardened runtime に拒否される)。
 
 ### PCM 変換の方式
 
 analyze-loudness は ebur128 フィルターの stderr を解析するが、このツールは生の PCM データを
-numpy に読み込み、scipy.signal.welch で処理する。メモリの制約には次のように対処する:
+numpy に読み込み、scipy.signal.welch で処理する。メモリーの制約には次のように対処する:
 
 - 48kHz mono float32 = 192 KB/s → 10 分 = 115 MB (許容できる)
 - 長いファイルは `--duration` で中盤を抽出する (analyze-loudness と同じやり方)
@@ -947,7 +947,7 @@ numpy に読み込み、scipy.signal.welch で処理する。メモリの制約�
 | `tests/test_integration.py` | integration | HTTPServer + 解析パイプライン |
 | `tests/test_cache_failures.py` | integration | 実際の HTTP ハンドラーを通したキャッシュのフォールバックと解析の失敗 |
 | `tests/test_dialog_busy.py` | unit | ネイティブダイアログの排他 (`_dialog_lock`) |
-| `tests/test_ffmpeg_binary.py` | integration | PATH の ffmpeg / ffprobe をアプリの PCM 変換と ffprobe の読み取りで確かめる (`EXPECT_FFMPEG_DIR` で同梱バイナリを指定) |
+| `tests/test_ffmpeg_binary.py` | integration | PATH の ffmpeg / ffprobe をアプリの PCM 変換と ffprobe の読み取りで確かめる (`EXPECT_FFMPEG_DIR` で同梱バイナリーを指定) |
 | `tests/test_release_workflow.py` | unit | `.github/workflows/release.yaml` が配布物に入った ffmpeg / ffprobe に `tests/test_ffmpeg_binary.py` を通すこと、書き込めるのは `create-release` だけでそこでは Python を動かさないこと、更新用の署名鍵を持つジョブは読み取り権限だけでハッシュで固定した yt-dlp だけを入れること、Developer ID の署名 ID を codesign の直前に取り込み、codesign の終わりに消すこと、リリースのジョブがパッケージを `requirements/*.txt` からだけ入れ、Inno Setup と create-dmg を SHA-256 を照合してから入れること、`requirements/release.txt` が `pyproject.toml` を満たすこと、各 `requirements/*.txt` を自分の固定値を制約にして解き直すと、ちょうどそのファイルが固定しているパッケージに、同じ環境マーカー (どの OS で入れるかの条件) でなること (テストは py-analyze-common の `analyze_common.testing.release_workflow`) |
 | `tests/test_third_party_licenses.py` | unit | `THIRD_PARTY_LICENSES.txt` が書く OS ごとの ffmpeg のライセンスと macOS のビルドのソースの在りか、macOS のビルドがリンクするライブラリーの項目、そこが指すライセンスの全文と、それを同梱する spec / `installer.iss` (`analyze_common.testing.third_party_licenses`)、spec が `build_assets/ffmpeg.json` を `THIRD_PARTY_LICENSES.txt` と同じ階層に同梱すること、macOS では libopus と dav1d の項目が指す `ffmpeg-NOTICES.txt` も同梱すること |
 | `tests/test_chart_font.py` | unit | スクリプトが自分でフォントを名指ししないことと、スクリプトが `CHART_FONT_FAMILY` を使うこと (`analyze_common.testing.chart_font`) |
@@ -1022,7 +1022,7 @@ flowchart TD
 
 `tests/test_browser_operations.py` は headless Chromium でアプリのページを動かす: コンテキストメニューの編集とキーボード操作、入力欄の右端で開いたメニューがページのスクロールバーより左で終わること、結果を描いた状態と描いていない状態でのトラックの並べ替え、ファイルのドロップ、結果の保存、ファイルの選択。入力の値、トラックのデータと行、リクエストの本文、PNG の中身、成功・キャンセル・失敗した操作のステータスを確かめる。クリップボードへのアクセスと HTTP のレスポンスはテストが制御する。ネイティブのクリップボード連携とファイルダイアログは、これらのテストでは動かさない。右端で開いたメニューのテストは、Playwright の `--hide-scrollbars` を外して Chromium を起動し、ページのスクロールバーを幅 12 px にして、結果を描いたページのスクロールバーがページの幅を 12 px 取ることを確かめる。
 
-### ffmpeg / ffprobe のバイナリのテスト
+### ffmpeg / ffprobe のバイナリーのテスト
 
 ここの `tests/test_ffmpeg_binary.py` は、numpy で書いた 48 kHz 16-bit ステレオの WAV (左右で別の正弦波) を、PATH の ffmpeg / ffprobe とアプリの `extract_audio()` / `probe_info()` で読み、返ってきた float32 の PCM が書いたサンプルの 1/32768 倍と一致すること (中盤からの切り出しを含む)、チャンネル数と長さを確かめる。
 
@@ -1030,7 +1030,7 @@ flowchart TD
 
 - GUI の比較は最大 6 トラック (チャートの可読性)。CLI に上限は無い
 - リアルタイム入力 (マイク) は対象外
-- 48kHz mono float32 = 192 KB/s で、10 分で約 115 MB (メモリ制約)
+- 48kHz mono float32 = 192 KB/s で、10 分で約 115 MB (メモリー制約)
 - 長尺は CLI の `--duration` で中盤抽出で対処 (GUI の新しい分析は常に全尺。読み込んだ JSON は自分の長さのまま。[結果キャッシュ](#結果キャッシュ))
 - キャンセルは動いているステージを止めない ([キャンセル](#キャンセル))
 
