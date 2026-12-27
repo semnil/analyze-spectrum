@@ -124,7 +124,7 @@ jobs:
         run: pytest -q --cov --cov-report=xml --js-coverage=coverage-js.lcov
 
       - name: Upload Coverage 📤
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         timeout-minutes: 5
         # On a pull request a failed upload fails the job, so the run that lost it is red: an upload that never
         # arrives leaves the required codecov/project unreported (AGENTS.md, "Tests"). On a push to master the run stays
