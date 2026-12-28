@@ -618,7 +618,8 @@ sequenceDiagram
 
 **キャンセル時の挙動**:
 
-py-analyze-common の `GuiHandler` (`vendor/py-analyze-common/src/analyze_common/server.py`) の `_send_event()` は書き込みに失敗すると `ClientDisconnected` を上げるので、キャンセルは次の NDJSON イベント送信タイミングでのみ検知される。
+py-analyze-common の `GuiHandler` (`vendor/py-analyze-common/src/analyze_common/server.py`) の `_send_event()` は書き込みに失敗すると `ClientDisconnected` を上げるので、キャンセルは NDJSON イベントの送信時に検知される。接続が閉じた後の最初の
+イベントはソケットが受け付けるため、`gui.py` の `_raise_if_disconnected()` が、PCM 抽出の前・解析の前・比較が次の音源へ進む前に、接続そのものを確かめる。
 すなわち以下のような長時間ブロックする同期処理は、キャンセル後も
 **そのステージが完了するまで継続**する:
 
@@ -632,6 +633,10 @@ py-analyze-common の `GuiHandler` (`vendor/py-analyze-common/src/analyze_common
 
 キャンセル直後のユーザー体感は即座に "キャンセルされました。" だが、バックグラウンドの
 プロセッサー / ネットワーク使用率はステージ完了まで残る。
+
+キャンセルした実行が PCM 抽出か解析の途中のとき、次の実行は自分の音源をダウンロードした後、
+そのステージが終わるのを待つ (`_pcm_lock`、[PCM 変換の方式](#pcm-変換の方式))。待つ間、ステータスには
+ダウンロードのステージの最後のメッセージが残る。待つ間にキャンセルした実行は、PCM を抽出しない。
 
 ### テーマ
 
@@ -914,7 +919,9 @@ scipy.signal.welch は内部でセグメント数 × 周波数ビンの中間配
 analyze-loudness は ebur128 フィルターの stderr を解析するが、このツールは生の PCM データを
 numpy に読み込み、scipy.signal.welch で処理する。メモリーの制約には次のように対処する:
 
-- 48kHz mono float32 = 192 KB/s → 10 分 = 115 MB (許容できる)
+- メモリーに置く PCM は同時に 1 つの音源の分だけなので、音源の数はピークを上げない。`gui.py` の `_analyze_pcm()` は、すべてのリクエストが共有する `_pcm_lock` の下で抽出と解析を行い、CLI は次の音源の前に PCM を解放する
+- ステレオの音源の mono と stereo の配列は 48kHz float32 = 576 KB/s → 10 分 = 346 MB。`analyze_track()` は有限でないサンプルをこの配列の中で置き換え、配列を複製しない
+- 解析の一時的な配列を合わせると、numpy の確保量のピークは、ステレオ 10 分で約 1.3 GB、20 分で約 1.6 GB、60 分で約 3.8 GB になる
 - 長いファイルは `--duration` で中盤を抽出する (analyze-loudness と同じやり方)
 
 ### スキーマのバージョン管理
@@ -943,7 +950,7 @@ numpy に読み込み、scipy.signal.welch で処理する。メモリーの制�
 | `tests/test_analysis.py` | unit | 解析コア (Welch PSD, 1/3 オクターブ, 指標) |
 | `tests/test_pcm.py` | unit | ffmpeg から PCM への変換 |
 | `tests/test_cli.py` | unit | argparse + CLI 統合 |
-| `tests/test_gui.py` | unit | `src/analyze_spectrum/gui.py` (モック使用)。更新のエンドポイント・`UPDATE_CONFIG`・テーマと言語の保存 (`/settings`、`/common/settings.js`、ウィンドウの背景色) を含む |
+| `tests/test_gui.py` | unit | `src/analyze_spectrum/gui.py` (モック使用)。メモリーに置く PCM が同時に 1 つの音源の分だけであること・更新のエンドポイント・`UPDATE_CONFIG`・テーマと言語の保存 (`/settings`、`/common/settings.js`、ウィンドウの背景色) を含む |
 | `tests/test_integration.py` | integration | HTTPServer + 解析パイプライン |
 | `tests/test_cache_failures.py` | integration | 実際の HTTP ハンドラーを通したキャッシュのフォールバックと解析の失敗 |
 | `tests/test_dialog_busy.py` | unit | ネイティブダイアログの排他 (`_dialog_lock`) |
@@ -1030,7 +1037,7 @@ flowchart TD
 
 - GUI の比較は最大 6 トラック (チャートの可読性)。CLI に上限は無い
 - リアルタイム入力 (マイク) は対象外
-- 48kHz mono float32 = 192 KB/s で、10 分で約 115 MB (メモリー制約)
+- 音源の PCM 全体を解析の間メモリーに置くので、メモリーの使用量は長さとともに増える ([PCM 変換の方式](#pcm-変換の方式))
 - 長尺は CLI の `--duration` で中盤抽出で対処 (GUI の新しい分析は常に全尺。読み込んだ JSON は自分の長さのまま。[結果キャッシュ](#結果キャッシュ))
 - キャンセルは動いているステージを止めない ([キャンセル](#キャンセル))
 

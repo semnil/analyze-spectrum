@@ -102,6 +102,7 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as exc:
                 print(f"  Error analyzing: {exc}", file=sys.stderr)
                 return 1
+            del mono, stereo  # freed before the next source is downloaded and extracted
             results.append(result)
             _print_summary(result)
 
