@@ -69,6 +69,8 @@ _loaded_cache_data: "OrderedDict[tuple, dict]" = OrderedDict()
 # ThreadingHTTPServer may run concurrent requests; guard cache mutations.
 _cache_lock = threading.Lock()
 _dialog_lock = threading.Lock()
+# Held while a request has PCM in memory, so that one source's PCM exists at a time.
+_pcm_lock = threading.Lock()
 
 
 def _cache_key(source: str, duration: float | None) -> tuple:
@@ -448,16 +450,19 @@ class AnalyzeHandler(GuiHandler):
 
     def _analyze_pcm(self, path: str, label: str, ss: float | None, duration: float | None, channels: int,
                      pcm_message: str, analyze_message: str):
-        """Extract one source's PCM and analyze it.
+        """Extract one source's PCM and analyze it, while no other request does.
 
-        The PCM is referenced by this method only, so it is freed on return.
+        A cancelled request keeps the lock until its running stage ends, and
+        the next request waits for it here.  The PCM is referenced by this
+        method only, so it is freed on return.
         """
-        self._raise_if_disconnected()
-        self._send_event("progress", stage="pcm", message=pcm_message)
-        mono, stereo = extract_audio(path, ss=ss, duration=duration, channels=channels)
-        self._raise_if_disconnected()
-        self._send_event("progress", stage="analyze", message=analyze_message)
-        return analyze_track(mono, label=label, stereo_data=stereo)
+        with _pcm_lock:
+            self._raise_if_disconnected()
+            self._send_event("progress", stage="pcm", message=pcm_message)
+            mono, stereo = extract_audio(path, ss=ss, duration=duration, channels=channels)
+            self._raise_if_disconnected()
+            self._send_event("progress", stage="analyze", message=analyze_message)
+            return analyze_track(mono, label=label, stereo_data=stereo)
 
     def _run_single(self, source: str, duration_min: float | None):
         cached = _cache_get(source, duration_min)

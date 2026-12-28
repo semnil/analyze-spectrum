@@ -918,7 +918,7 @@ class TestRequestValidation(_Routes):
 
 
 class TestOnePcmAtATime(_Routes):
-    """The PCM of a source is freed before the next one, and a cancelled request starts no further stage."""
+    """The PCM of one source is in memory at a time, across the tracks of a comparison and across requests."""
 
     @pytest.fixture(autouse=True)
     def _stages(self, _mock_webview, monkeypatch):
@@ -991,6 +991,35 @@ class TestOnePcmAtATime(_Routes):
         assert json.loads(data.splitlines()[-1])["type"] == "compare_result"
         assert self.extracted == ["a.wav", "b.wav", "c.wav"]
         assert self.alive == [0, 0, 0]
+
+    def test_request_after_a_cancel_waits_for_the_running_analysis(self, _server):
+        b_loaded, b_analyzed, overlapped = threading.Event(), threading.Event(), []
+
+        def on_analyze(label):
+            if label == "b.wav":
+                b_analyzed.set()
+            else:
+                assert b_loaded.wait(5)
+                # b.wav has nothing left to do before its extraction, so without the lock it gets here at once.
+                overlapped.append(b_analyzed.wait(0.5))
+
+        self.on_analyze = on_analyze
+        self._start(_server, "a.wav", b'"analyze"')[1]()
+        response, _ = self._start(_server, "b.wav", b"Loaded: b.wav")
+        b_loaded.set()
+        assert json.loads(response.read().splitlines()[-1])["type"] == "result"
+        self._wait_for_requests(_server)
+        assert overlapped == [False]
+        assert self.extracted == ["a.wav", "b.wav"]
+
+    def test_request_cancelled_while_it_waits_extracts_nothing(self, _server):
+        release = threading.Event()
+        self.on_analyze = lambda label: release.wait(5)
+        self._start(_server, "a.wav", b'"analyze"')[1]()
+        self._start(_server, "b.wav", b"Loaded: b.wav")[1]()
+        release.set()
+        self._wait_for_requests(_server)
+        assert self.extracted == ["a.wav"]
 
     def test_request_cancelled_during_its_extraction_analyzes_nothing(self, _server):
         release, analyzed = threading.Event(), []

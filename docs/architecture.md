@@ -634,6 +634,10 @@ That is, long-blocking synchronous work like the following
 Right after a cancel the user immediately sees "Cancelled.", but background
 processor / network usage remains until the stage finishes.
 
+When the cancelled run is in its PCM extraction or its analysis, the next run downloads its source and then
+waits for that stage to finish (`_pcm_lock`, [PCM conversion approach](#pcm-conversion-approach)). The status keeps the
+last message of the download stage while it waits. A run cancelled during the wait extracts nothing.
+
 ### Theme
 
 A 3-way theme switch (Light, then Dark, then Auto, then Light again):
@@ -915,6 +919,7 @@ are averaged into the final result. The frequency resolution does not change.
 analyze-loudness parses the stderr of the ebur128 filter, but this tool reads the raw PCM data
 into numpy and processes it with scipy.signal.welch. The memory constraints are handled as follows:
 
+- The PCM of one source is in memory at a time, so the number of sources does not raise the peak. `_analyze_pcm()` of `gui.py` extracts and analyzes under `_pcm_lock`, which every request shares, and the CLI frees the PCM before the next source
 - The mono and stereo arrays of a stereo source are 48kHz float32 = 576 KB/s → 10 minutes = 346 MB. `analyze_track()` replaces the non-finite samples in these arrays and does not copy them
 - With the temporary arrays of the analysis, numpy's allocations peak at about 1.3 GB for 10 minutes of stereo, 1.6 GB for 20 minutes and 3.8 GB for 60 minutes
 - Long files extract the middle with `--duration` (the same approach as analyze-loudness)
@@ -945,7 +950,7 @@ The single source of truth is `SCHEMA_VERSION` (an integer) in `src/analyze_spec
 | `tests/test_analysis.py` | unit | The analysis core (Welch PSD, 1/3 octave, metrics) |
 | `tests/test_pcm.py` | unit | ffmpeg to PCM conversion |
 | `tests/test_cli.py` | unit | argparse + CLI integration |
-| `tests/test_gui.py` | unit | `src/analyze_spectrum/gui.py` (with mocks). Includes the update endpoints, `UPDATE_CONFIG`, and saving the theme and language (`/settings`, `/common/settings.js`, the window's background color) |
+| `tests/test_gui.py` | unit | `src/analyze_spectrum/gui.py` (with mocks). Includes one source's PCM in memory at a time, the update endpoints, `UPDATE_CONFIG`, and saving the theme and language (`/settings`, `/common/settings.js`, the window's background color) |
 | `tests/test_integration.py` | integration | HTTPServer + the analysis pipeline |
 | `tests/test_cache_failures.py` | integration | Cache fallback and failed analyses through the real HTTP handler |
 | `tests/test_dialog_busy.py` | unit | Mutual exclusion of native dialogs (`_dialog_lock`) |
