@@ -914,7 +914,8 @@ are averaged into the final result. The frequency resolution does not change.
 analyze-loudness parses the stderr of the ebur128 filter, but this tool reads the raw PCM data
 into numpy and processes it with scipy.signal.welch. The memory constraints are handled as follows:
 
-- 48kHz mono float32 = 192 KB/s → 10 minutes = 115 MB (acceptable)
+- The mono and stereo arrays of a stereo source are 48kHz float32 = 576 KB/s → 10 minutes = 346 MB. `analyze_track()` replaces the non-finite samples in these arrays and does not copy them
+- With the temporary arrays of the analysis, numpy's allocations peak at about 1.3 GB for 10 minutes of stereo, 1.6 GB for 20 minutes and 3.8 GB for 60 minutes
 - Long files extract the middle with `--duration` (the same approach as analyze-loudness)
 
 ### Schema versioning
@@ -1030,7 +1031,7 @@ With `--js-coverage=PATH`, `tests/js_coverage.py` starts V8's precise coverage o
 
 - The GUI's comparison is limited to 6 tracks (chart readability); the CLI has no limit
 - Real-time input (microphone) is out of scope
-- 48kHz mono float32 = 192 KB/s, about 115 MB for 10 minutes (memory constraint)
+- The whole PCM of a source is in memory during its analysis, so memory use grows with its length ([PCM conversion approach](#pcm-conversion-approach))
 - Long files are handled by extracting the middle with `--duration` of the CLI (a new analysis in the GUI is always of the full length; a loaded JSON keeps its own length, [Result cache](#result-cache))
 - A cancel does not stop the stage that is running ([Cancel](#cancel))
 

@@ -412,6 +412,9 @@ def analyze_track(
 ) -> SpectrumResult:
     """Run full spectral analysis on a mono float32 PCM array.
 
+    Non-finite samples are replaced in the arrays passed in, so the PCM is
+    held in memory once.
+
     Args:
         data: mono audio samples (float32, values in [-1, 1]).
         label: identifier for this track (e.g. "original", "v3").
@@ -427,9 +430,9 @@ def analyze_track(
 
     # Sanitize non-finite samples (some codecs / float32 WAV can yield NaN / ±Inf)
     # so downstream stats never produce JSON-incompatible values.
-    data = np.nan_to_num(data, nan=0.0, posinf=1.0, neginf=-1.0)
+    data = np.nan_to_num(data, copy=False, nan=0.0, posinf=1.0, neginf=-1.0)
     if stereo_data is not None:
-        stereo_data = np.nan_to_num(stereo_data, nan=0.0, posinf=1.0, neginf=-1.0)
+        stereo_data = np.nan_to_num(stereo_data, copy=False, nan=0.0, posinf=1.0, neginf=-1.0)
 
     duration = len(data) / sr
     rms = float(20 * np.log10(np.sqrt(np.mean(data ** 2)) + 1e-20))

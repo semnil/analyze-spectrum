@@ -236,6 +236,25 @@ class TestAnalyzeTrack:
         assert "Infinity" not in json_str
 
 
+    def test_pcm_is_analyzed_in_the_arrays_passed_in(self, monkeypatch):
+        """A copy would hold the PCM of the track in memory twice."""
+        from analyze_spectrum import analysis
+
+        measured = {}
+        for name in ("compute_true_peak", "compute_welch"):
+            def recording(samples, sr, name=name, original=getattr(analysis, name)):
+                measured[name] = samples
+                return original(samples, sr)
+            monkeypatch.setattr(analysis, name, recording)
+        mono = _white_noise(duration=2.0).astype(np.float32)
+        stereo = np.column_stack([mono, mono])
+        mono[100], stereo[200, 1] = np.nan, np.inf
+        result = analyze_track(mono, label="t", stereo_data=stereo)
+        assert np.shares_memory(measured["compute_true_peak"], stereo)
+        assert np.shares_memory(measured["compute_welch"], mono)
+        assert (mono[100], stereo[200, 1]) == (0.0, 1.0)
+        assert np.isfinite([result.rms_dbfs, result.true_peak_dbtp]).all()
+
     def test_silent_input_returns_none_metrics(self):
         data = np.zeros(SAMPLE_RATE * 2, dtype=np.float32)
         result = analyze_track(data, label="silent")
