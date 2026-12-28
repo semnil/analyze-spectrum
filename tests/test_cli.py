@@ -228,6 +228,30 @@ class TestCliRun:
         assert workdirs and all(not workdir.exists() for workdir in workdirs)
 
 
+def test_pcm_of_a_source_is_freed_before_the_next_one_is_fetched(monkeypatch):
+    import weakref
+    from analyze_spectrum import cli
+
+    pcm, alive = [], []
+
+    def resolve(source, workdir):
+        alive.append(sum(ref() is not None for ref in pcm))
+        return source, source
+
+    def extract(path, **kwargs):
+        mono = np.random.default_rng(1).normal(0, 0.1, 9600).astype(np.float32)
+        stereo = np.column_stack([mono, mono])
+        pcm.extend([weakref.ref(mono), weakref.ref(stereo)])
+        return mono, stereo
+
+    monkeypatch.setattr(cli, "resolve_source", resolve)
+    monkeypatch.setattr(cli, "probe_info", lambda path: (2, 0.2))
+    monkeypatch.setattr(cli, "extract_audio", extract)
+    assert cli.main(["a.wav", "b.wav", "c.wav"]) == 0
+    assert len(pcm) == 6
+    assert alive == [0, 0, 0]
+
+
 def test_the_cli_holds_the_instance_lock_while_its_work_folder_exists(wav_file, tmp_path, monkeypatch):
     import glob
     import tempfile

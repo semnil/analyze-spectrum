@@ -430,6 +430,17 @@ class AnalyzeHandler(GuiHandler):
 
         self._run_ndjson(self._run_compare, sources, duration)
 
+    def _analyze_pcm(self, path: str, label: str, ss: float | None, duration: float | None, channels: int,
+                     pcm_message: str, analyze_message: str):
+        """Extract one source's PCM and analyze it.
+
+        The PCM is referenced by this method only, so it is freed on return.
+        """
+        self._send_event("progress", stage="pcm", message=pcm_message)
+        mono, stereo = extract_audio(path, ss=ss, duration=duration, channels=channels)
+        self._send_event("progress", stage="analyze", message=analyze_message)
+        return analyze_track(mono, label=label, stereo_data=stereo)
+
     def _run_single(self, source: str, duration_min: float | None):
         cached = _cache_get(source, duration_min)
         if cached:
@@ -456,16 +467,9 @@ class AnalyzeHandler(GuiHandler):
             if duration_min is not None:
                 ss, dur, _ = compute_middle(total_sec, duration_min)
 
-            # Stage 2: PCM extraction
-            self._send_event("progress", stage="pcm",
-                             message="Extracting PCM...")
-            mono, stereo = extract_audio(path, ss=ss, duration=dur, channels=ch)
-
-            # Stage 3: Analysis
-            self._send_event("progress", stage="analyze",
-                             message="Analyzing spectrum...")
-            result = analyze_track(mono, label=label, stereo_data=stereo)
-            del stereo
+            # Stages 2 and 3: PCM extraction, analysis
+            result = self._analyze_pcm(path, label, ss, dur, ch,
+                                       "Extracting PCM...", "Analyzing spectrum...")
 
         result_dict = result.to_dict()
         result_dict["meta"] = _make_meta(source, recorded_minutes(duration_min, ss))
@@ -500,14 +504,9 @@ class AnalyzeHandler(GuiHandler):
                     if duration_min is not None:
                         ss, dur, _ = compute_middle(total_sec, duration_min)
 
-                    self._send_event("progress", stage="pcm",
-                                     message=f"[{i+1}/{n}] Extracting PCM: {label}")
-                    mono, stereo = extract_audio(path, ss=ss, duration=dur, channels=ch)
-
-                    self._send_event("progress", stage="analyze",
-                                     message=f"[{i+1}/{n}] Analyzing: {label}")
-                    result = analyze_track(mono, label=label, stereo_data=stereo)
-                    del stereo
+                    result = self._analyze_pcm(path, label, ss, dur, ch,
+                                               f"[{i+1}/{n}] Extracting PCM: {label}",
+                                               f"[{i+1}/{n}] Analyzing: {label}")
 
                     rd = result.to_dict()
                     rd["meta"] = _make_meta(source, recorded_minutes(duration_min, ss))

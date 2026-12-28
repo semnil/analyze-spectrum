@@ -917,6 +917,39 @@ class TestRequestValidation(_Routes):
         self.resolve.assert_not_called()
 
 
+class TestOnePcmAtATime(_Routes):
+    """The PCM of a source is freed before the next one."""
+
+    @pytest.fixture(autouse=True)
+    def _stages(self, _mock_webview, monkeypatch):
+        import numpy as np
+        import weakref
+        gui = _mock_webview
+        self.pcm, self.alive, self.extracted = [], [], []
+
+        def resolve(source, workdir):
+            self.alive.append(sum(ref() is not None for ref in self.pcm))
+            return source, source
+
+        def extract(path, **kwargs):
+            self.extracted.append(path)
+            mono = np.random.default_rng(1).normal(0, 0.1, 9600).astype(np.float32)
+            stereo = np.column_stack([mono, mono])
+            self.pcm.extend([weakref.ref(mono), weakref.ref(stereo)])
+            return mono, stereo
+
+        monkeypatch.setattr(gui, "resolve_source", resolve)
+        monkeypatch.setattr(gui, "probe_info", lambda path: (2, 0.2))
+        monkeypatch.setattr(gui, "extract_audio", extract)
+
+    def test_track_of_a_comparison_is_freed_before_the_next_one_is_fetched(self, _mock_webview):
+        status, data = self._call(_mock_webview, "/compare", {"sources": ["a.wav", "b.wav", "c.wav"]})
+        assert status == 200
+        assert json.loads(data.splitlines()[-1])["type"] == "compare_result"
+        assert self.extracted == ["a.wav", "b.wav", "c.wav"]
+        assert self.alive == [0, 0, 0]
+
+
 class TestUnexpectedFailure(_Routes):
     def test_error_in_a_route_is_500_without_its_details(self, _mock_webview, monkeypatch):
         def explode(self):
