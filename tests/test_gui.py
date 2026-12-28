@@ -918,29 +918,72 @@ class TestRequestValidation(_Routes):
 
 
 class TestOnePcmAtATime(_Routes):
-    """The PCM of a source is freed before the next one."""
+    """The PCM of a source is freed before the next one, and a cancelled request starts no further stage."""
 
     @pytest.fixture(autouse=True)
     def _stages(self, _mock_webview, monkeypatch):
         import numpy as np
         import weakref
         gui = _mock_webview
-        self.pcm, self.alive, self.extracted = [], [], []
+        self.pcm, self.alive, self.fetched, self.extracted = [], [], [], []
+        self.on_extract = self.on_analyze = lambda label: None
 
         def resolve(source, workdir):
+            self.fetched.append(source)
             self.alive.append(sum(ref() is not None for ref in self.pcm))
             return source, source
 
         def extract(path, **kwargs):
             self.extracted.append(path)
+            self.on_extract(path)
             mono = np.random.default_rng(1).normal(0, 0.1, 9600).astype(np.float32)
             stereo = np.column_stack([mono, mono])
             self.pcm.extend([weakref.ref(mono), weakref.ref(stereo)])
             return mono, stereo
 
+        def analyze(mono, label, stereo_data):
+            self.on_analyze(label)
+            return analyze_spectrum.analysis.analyze_track(mono, label=label, stereo_data=stereo_data)
+
         monkeypatch.setattr(gui, "resolve_source", resolve)
         monkeypatch.setattr(gui, "probe_info", lambda path: (2, 0.2))
         monkeypatch.setattr(gui, "extract_audio", extract)
+        monkeypatch.setattr(gui, "analyze_track", analyze)
+
+    @pytest.fixture()
+    def _server(self, _mock_webview):
+        server = _mock_webview._HTTPServer(("127.0.0.1", 0), _mock_webview.AnalyzeHandler)
+        server.daemon_threads = False  # server_close() then waits for the requests to end
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        yield server
+        self._wait_for_requests(server)
+
+    @staticmethod
+    def _wait_for_requests(server):
+        server.shutdown()
+        server.server_close()
+
+    @staticmethod
+    def _start(server, source, until):
+        """POST /analyze, or /compare for a list, and read its events up to the one that contains ``until``.
+
+        Returns the response, and the function that closes the connection as Cancel does.
+        """
+        import http.client
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
+        path, body = ("/compare", {"sources": source}) if isinstance(source, list) else ("/analyze", {"url": source})
+        connection.request("POST", path, json.dumps(body), {"Content-Type": "application/json"})
+        response = connection.getresponse()
+        for _ in range(10):
+            if until in response.readline():
+                break
+        else:
+            pytest.fail(f"no event with {until!r}")
+
+        def cancel():
+            response.close()
+            connection.close()
+        return response, cancel
 
     def test_track_of_a_comparison_is_freed_before_the_next_one_is_fetched(self, _mock_webview):
         status, data = self._call(_mock_webview, "/compare", {"sources": ["a.wav", "b.wav", "c.wav"]})
@@ -948,6 +991,51 @@ class TestOnePcmAtATime(_Routes):
         assert json.loads(data.splitlines()[-1])["type"] == "compare_result"
         assert self.extracted == ["a.wav", "b.wav", "c.wav"]
         assert self.alive == [0, 0, 0]
+
+    def test_request_cancelled_during_its_extraction_analyzes_nothing(self, _server):
+        release, analyzed = threading.Event(), []
+        self.on_extract = lambda path: release.wait(5)
+        self.on_analyze = analyzed.append
+        self._start(_server, "a.wav", b'"pcm"')[1]()
+        release.set()
+        self._wait_for_requests(_server)
+        assert self.extracted == ["a.wav"]
+        assert analyzed == []
+
+    def test_comparison_cancelled_during_an_analysis_fetches_no_further_track(self, _server):
+        release = threading.Event()
+        self.on_analyze = lambda label: release.wait(5)
+        self._start(_server, ["a.wav", "b.wav"], b'"analyze"')[1]()
+        release.set()
+        self._wait_for_requests(_server)
+        assert self.fetched == ["a.wav"]
+
+    @pytest.mark.parametrize("client_does, gone", [
+        ("nothing", False), ("send", False), ("close", True), ("reset", True)])
+    def test_closed_connection_is_told_from_an_open_one(self, _mock_webview, client_does, gone):
+        import select
+        import socket
+        import struct
+        gui = _mock_webview
+        with socket.create_server(("127.0.0.1", 0)) as listener, \
+             socket.create_connection(listener.getsockname()) as client:
+            connection, _ = listener.accept()
+            with connection:
+                handler = object.__new__(gui.AnalyzeHandler)
+                handler.request = connection
+                if client_does == "send":
+                    client.sendall(b"x")
+                elif client_does == "reset":
+                    client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                if gone:
+                    client.close()
+                if client_does != "nothing":
+                    assert select.select([connection], [], [], 5)[0]
+                if gone:
+                    with pytest.raises(gui._ClientDisconnected):
+                        handler._raise_if_disconnected()
+                else:
+                    handler._raise_if_disconnected()
 
 
 class TestUnexpectedFailure(_Routes):

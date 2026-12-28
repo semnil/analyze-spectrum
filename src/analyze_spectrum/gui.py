@@ -4,7 +4,9 @@ import atexit
 import json
 import math
 import os
+import select
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -430,14 +432,30 @@ class AnalyzeHandler(GuiHandler):
 
         self._run_ndjson(self._run_compare, sources, duration)
 
+    def _raise_if_disconnected(self) -> None:
+        """Raise _ClientDisconnected when the client has closed the connection.
+
+        The first event sent after the client closed is still accepted by the
+        socket, so _send_event() alone reports the close one event late.
+        """
+        try:
+            readable, _, _ = select.select([self.request], [], [], 0)
+            closed = bool(readable) and not self.request.recv(1, socket.MSG_PEEK)
+        except OSError:
+            closed = True
+        if closed:
+            raise _ClientDisconnected()
+
     def _analyze_pcm(self, path: str, label: str, ss: float | None, duration: float | None, channels: int,
                      pcm_message: str, analyze_message: str):
         """Extract one source's PCM and analyze it.
 
         The PCM is referenced by this method only, so it is freed on return.
         """
+        self._raise_if_disconnected()
         self._send_event("progress", stage="pcm", message=pcm_message)
         mono, stereo = extract_audio(path, ss=ss, duration=duration, channels=channels)
+        self._raise_if_disconnected()
         self._send_event("progress", stage="analyze", message=analyze_message)
         return analyze_track(mono, label=label, stereo_data=stereo)
 
@@ -493,6 +511,7 @@ class AnalyzeHandler(GuiHandler):
         if to_analyze:
             with tempfile.TemporaryDirectory(prefix="spectrum_") as workdir:
                 for i, source in to_analyze:
+                    self._raise_if_disconnected()
                     self._send_event("progress", stage="download",
                                      message=f"[{i+1}/{n}] Loading: {source}")
                     sub = os.path.join(workdir, str(i))

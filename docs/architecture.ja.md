@@ -618,7 +618,8 @@ sequenceDiagram
 
 **キャンセル時の挙動**:
 
-py-analyze-common の `GuiHandler` (`vendor/py-analyze-common/src/analyze_common/server.py`) の `_send_event()` は書き込みに失敗すると `ClientDisconnected` を上げるので、キャンセルは次の NDJSON イベント送信タイミングでのみ検知される。
+py-analyze-common の `GuiHandler` (`vendor/py-analyze-common/src/analyze_common/server.py`) の `_send_event()` は書き込みに失敗すると `ClientDisconnected` を上げるので、キャンセルは NDJSON イベントの送信時に検知される。接続が閉じた後の最初の
+イベントはソケットが受け付けるため、`gui.py` の `_raise_if_disconnected()` が、PCM 抽出の前・解析の前・比較が次の音源へ進む前に、接続そのものを確かめる。
 すなわち以下のような長時間ブロックする同期処理は、キャンセル後も
 **そのステージが完了するまで継続**する:
 

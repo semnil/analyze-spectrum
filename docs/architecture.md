@@ -618,7 +618,8 @@ sequenceDiagram
 
 **Behavior on cancel**:
 
-`_send_event()` of py-analyze-common's `GuiHandler` (`vendor/py-analyze-common/src/analyze_common/server.py`) raises `ClientDisconnected` when its write fails, so a cancel is detected only when the next NDJSON event is sent.
+`_send_event()` of py-analyze-common's `GuiHandler` (`vendor/py-analyze-common/src/analyze_common/server.py`) raises `ClientDisconnected` when its write fails, so a cancel is detected when an NDJSON event is sent. The first event after the
+connection closed is still accepted by the socket, so `_raise_if_disconnected()` of `gui.py` checks the connection itself before the PCM extraction, before the analysis and before a comparison goes on to its next source.
 That is, long-blocking synchronous work like the following
 **keeps running until that stage finishes** even after a cancel:
 
