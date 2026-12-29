@@ -1,6 +1,7 @@
 /**
  * Transfer function chart (delta dB vs log-frequency) on Canvas.
  * Shows PSD difference between tracks and the reference.
+ * Each curve takes the color its track has in the other charts.
  */
 
 // The smallest step (dB) whose tick labels sit at least 14 px apart, the legend's row height.
@@ -88,7 +89,7 @@ function renderTransfer(canvas, transferFunctions) {
     var tf = transferFunctions[t];
     var freqs = tf.freqs;
     var delta = tf.delta_db;
-    var color = theme.trackColors[t % theme.trackColors.length];
+    var color = theme.trackColors[tf.track_index % theme.trackColors.length];
 
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.8;
@@ -145,7 +146,7 @@ function renderTransfer(canvas, transferFunctions) {
   var lx = pad.left + 8;
   for (var t = 0; t < transferFunctions.length; t++) {
     var ly = pad.top + 14 + t * 14;
-    ctx.strokeStyle = theme.trackColors[t % theme.trackColors.length];
+    ctx.strokeStyle = theme.trackColors[transferFunctions[t].track_index % theme.trackColors.length];
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(lx, ly - 4);

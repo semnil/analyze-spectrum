@@ -312,6 +312,7 @@ class TestTransferFunctionsFromDicts:
         result = gui_mod._transfer_functions_from_dicts(tracks)
         assert len(result) == 1
         assert result[0]["label"] == "eq \u2212 ref"
+        assert result[0]["track_index"] == 1
         assert result[0]["freqs"] == [100, 200, 400]
         assert result[0]["delta_db"] == [2.0, 2.0, -2.0]
         eq = result[0]["eq"]
@@ -334,7 +335,7 @@ class TestTransferFunctionsFromDicts:
             {"label": "C", "spectrum": {"freqs": [100, 200], "psd_db": [-19, -31]}},
         ]
         result = gui_mod._transfer_functions_from_dicts(tracks)
-        assert [tf["label"] for tf in result] == ["C \u2212 A"]
+        assert [(tf["label"], tf["track_index"]) for tf in result] == [("C \u2212 A", 2)]
 
     def test_sample_rate_mismatch_warns_and_clips_to_the_common_band(self, _clear_cache):
         gui_mod = _clear_cache

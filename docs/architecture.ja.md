@@ -430,6 +430,7 @@ Host の検証の後、POST は Content-Type を確かめ、`/upload` では `ap
     "transfer_functions": [
       {
         "label": "v3 - original",
+        "track_index": 1,
         "freqs": ["..."],
         "delta_db": ["..."],
         "eq": {
@@ -726,6 +727,8 @@ sequenceDiagram
 
 uPlot (対数周波数の PSD の重ね描き) + 自前の Canvas 描画 (1/3 オクターブの棒グラフ、transfer function、
 低域の詳細、中高域の詳細)。vendor の配置は analyze-loudness と同じである。自前の Canvas 描画の文字と `frontend/main.js` の PNG の書き出しの文字は `CHART_FONT_FAMILY` を、PSD の重ね描きの軸は `CHART_AXIS_FONTS` を使う。どちらも py-analyze-common の `analyze_common/web/ui.js` のもので、analyze-loudness のチャートと同じである。
+
+1 つのトラックの色は、すべてのチャート・凡例・トラックの一覧で同じである。色は `getThemeColors()` の `trackColors` から、トラックの位置で選ぶ。Transfer Function の曲線は、基準と比べたトラックの色で描く。その位置は、transfer function の `track_index` が持つ。基準の色は、このチャートに出ない。
 
 ### チャートの幅
 

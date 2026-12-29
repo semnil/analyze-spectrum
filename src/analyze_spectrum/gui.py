@@ -187,7 +187,7 @@ def _transfer_functions_from_dicts(track_dicts: list[dict]) -> list[dict]:
     if ref_freqs.size == 0:
         return []
     tfs = []
-    for other in track_dicts[1:]:
+    for i, other in enumerate(track_dicts[1:], start=1):
         o_freqs = np.array(other["spectrum"]["freqs"])
         o_psd = np.array(other["spectrum"]["psd_db"])
         o_sr = other.get("sample_rate")
@@ -203,6 +203,7 @@ def _transfer_functions_from_dicts(track_dicts: list[dict]) -> list[dict]:
             delta = np.interp(grid, o_freqs, o_psd) - ref_psd_clipped
         tf = {
             "label": f"{other['label']} \u2212 {ref['label']}",
+            "track_index": i,
             "freqs": grid.tolist(),
             "delta_db": np.round(delta, 2).tolist(),
             "eq": estimate_parametric_eq(grid, delta, sample_rate=ref_sr or 48000),
