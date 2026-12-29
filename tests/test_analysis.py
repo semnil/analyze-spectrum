@@ -301,6 +301,7 @@ class TestCompareTracks:
         results = [analyze_track(_white_noise(), label=f"v{i}") for i in range(3)]
         comp = compare_tracks(results)
         assert len(comp.transfer_functions) == 2
+        assert [tf["track_index"] for tf in comp.to_dict()["transfer_functions"]] == [1, 2]
 
     def test_sample_rate_mismatch_carries_a_warning(self):
         import dataclasses

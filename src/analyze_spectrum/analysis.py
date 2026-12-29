@@ -145,7 +145,7 @@ class CompareResult:
     """Result of multi-track comparison."""
 
     tracks: list[SpectrumResult]
-    transfer_functions: list[dict]  # [{label, freqs, delta_db}]
+    transfer_functions: list[dict]  # [{label, track_index, freqs, delta_db}]
 
     def to_dict(self) -> dict:
         return _json_safe({
@@ -153,6 +153,7 @@ class CompareResult:
             "transfer_functions": [
                 {
                     "label": tf["label"],
+                    "track_index": tf["track_index"],
                     "freqs": tf["freqs"].tolist(),
                     "delta_db": np.round(tf["delta_db"], 2).tolist(),
                     # Preserve sample-rate-mismatch warnings set by
@@ -633,7 +634,7 @@ def compare_tracks(
 
     ref = results[0]
     tfs = []
-    for other in results[1:]:
+    for i, other in enumerate(results[1:], start=1):
         # Clip the reference frequency grid to the common Nyquist band when
         # sample rates differ, so we never extrapolate above the other
         # track's Nyquist frequency.
@@ -645,6 +646,7 @@ def compare_tracks(
             delta = np.interp(grid, other.freqs, other.psd_db) - ref.psd_db[:len(grid)]
         tf = {
             "label": f"{other.label} − {ref.label}",
+            "track_index": i,
             "freqs": grid,
             "delta_db": delta,
             "eq": estimate_parametric_eq(grid, delta, eq_bands, ref.sample_rate),

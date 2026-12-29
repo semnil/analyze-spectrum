@@ -430,6 +430,7 @@ After the Host validation, POST checks the Content-Type and returns 415 unless i
     "transfer_functions": [
       {
         "label": "v3 - original",
+        "track_index": 1,
         "freqs": ["..."],
         "delta_db": ["..."],
         "eq": {
@@ -726,6 +727,8 @@ What this app holds:
 
 uPlot (the log-frequency PSD overlay) + our own Canvas drawing (the 1/3-octave bar chart, the transfer function,
 the low-end detail, the mid-high detail). The same vendor layout as analyze-loudness. The text of our own Canvas drawing and of the PNG export in `frontend/main.js` uses `CHART_FONT_FAMILY`, and the axes of the PSD overlay use `CHART_AXIS_FONTS`, both from py-analyze-common's `analyze_common/web/ui.js`, as analyze-loudness's charts do.
+
+A track has the same color in every chart, in the legend and in the track list: `trackColors` of `getThemeColors()` at the track's position. A curve of the Transfer Function has the color of the track compared with the reference, at the position `track_index` of the transfer function holds, so the reference's color is not in that chart.
 
 ### Chart width
 

@@ -57,7 +57,7 @@ def test_transfer_curve_and_eq_are_in_the_rendered_comparison_and_export(theme, 
                     canvas.width = image.width; canvas.height = image.height;
                     const ctx = canvas.getContext('2d');
                     ctx.drawImage(image, 0, 0);
-                    const color = getThemeColors().trackColors[0].slice(1).match(/../g).map(value => parseInt(value, 16));
+                    const color = getThemeColors().trackColors[1].slice(1).match(/../g).map(value => parseInt(value, 16));
                     const pixels = ctx.getImageData(0, 2400, canvas.width, canvas.height - 2400).data;
                     let chartPixels = 0;
                     for (let i = 0; i < pixels.length; i += 4)
@@ -159,6 +159,60 @@ _TEXT_RECORDER = """
 """
 
 
+# Records the canvas, the color and the line width of each stroke.
+_STROKE_RECORDER = """
+    window.__strokes = [];
+    const stroke = CanvasRenderingContext2D.prototype.stroke;
+    CanvasRenderingContext2D.prototype.stroke = function () {
+        window.__strokes.push({canvas: this.canvas, color: String(this.strokeStyle).toLowerCase(), width: this.lineWidth});
+        return stroke.apply(this, arguments);
+    };
+"""
+
+
+@pytest.mark.skipif(not _HAS_PLAYWRIGHT, reason="playwright not installed")
+@pytest.mark.parametrize("without_bins, positions", [(None, [1, 2]), (1, [2])], ids=["all", "one_without_bins"])
+def test_transfer_curves_have_the_color_of_their_track(without_bins, positions, monkeypatch):
+    from playwright.sync_api import sync_playwright
+    from analyze_spectrum import gui
+
+    monkeypatch.setattr(gui._updater, "status", lambda: {"supported": False, "launch_check": False})
+    samples = np.random.default_rng(7).normal(0, 0.05, 12000)
+    tracks = [analyze_track(samples * (i + 1), label=f"Track {i}").to_dict() for i in range(3)]
+    if without_bins is not None:
+        tracks[without_bins]["spectrum"] = {"freqs": [], "psd_db": []}
+    data = {"tracks": tracks, "transfer_functions": gui._transfer_functions_from_dicts(tracks), "meta": {}}
+    server = _app_server("analyze_spectrum.gui")
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                page = browser.new_page(viewport={"width": 1100, "height": 800}, locale="en-US")
+                page.add_init_script(_STROKE_RECORDER)
+                page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
+                page.evaluate("window.analyzeUpdate.ready")
+                drawn = page.evaluate("""data => {
+                    clearResults();
+                    renderCompare(data);
+                    // The track positions of the strokes of a line width in a chart, by their palette color.
+                    const palette = getThemeColors().trackColors.map(color => color.toLowerCase());
+                    const strokes = (title, width) => window.__strokes
+                        .filter(s => s.canvas === chartCanvasRefs.find(ref => ref.title === title).canvas)
+                        .filter(s => Math.abs(s.width - width) < 0.01 && palette.includes(s.color))
+                        .map(s => palette.indexOf(s.color));
+                    return {
+                        curves: strokes('Transfer Function', 1.8), legend: strokes('Transfer Function', 2),
+                        tracks: strokes('Mid-High Detail', 1.8),
+                    };
+                }""", data)
+                assert drawn == {"curves": positions, "legend": positions, "tracks": [0, 1, 2]}
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 @pytest.mark.skipif(not _HAS_PLAYWRIGHT, reason="playwright not installed")
 @pytest.mark.parametrize("low, high, step", [(-10, 10, 5), (-25, 25, 5), (-60, 30, 10), (-110, 95, 20), (-210, 210, 50)])
 def test_transfer_tick_labels_stay_apart_on_any_range(low, high, step, monkeypatch):
@@ -181,7 +235,7 @@ def test_transfer_tick_labels_stay_apart_on_any_range(low, high, step, monkeypat
                     document.body.appendChild(canvas);
                     window.__texts.length = 0;
                     window.__lines.length = 0;
-                    renderTransfer(canvas, [{label: 'A', freqs: [20, 1000, 20000], delta_db: [low, 0, high]}]);
+                    renderTransfer(canvas, [{label: 'A', track_index: 1, freqs: [20, 1000, 20000], delta_db: [low, 0, high]}]);
                     return {
                         labels: window.__texts.filter(t => t.align === 'right').map(t => ({db: Number(t.text), y: t.y})),
                         lines: window.__lines.slice(),
