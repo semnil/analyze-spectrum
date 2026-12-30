@@ -450,19 +450,21 @@ class AnalyzeHandler(GuiHandler):
             raise _ClientDisconnected()
 
     def _analyze_pcm(self, path: str, label: str, ss: float | None, duration: float | None, channels: int,
-                     pcm_message: str, analyze_message: str):
+                     pcm_message: str, analyze_message: str, name: str | None = None):
         """Extract one source's PCM and analyze it, while no other request does.
 
         A cancelled request keeps the lock until its running stage ends, and
         the next request waits for it here.  The PCM is referenced by this
-        method only, so it is freed on return.
+        method only, so it is freed on return.  ``name``: the source the page
+        puts after both messages.
         """
+        named = {"name": name} if name else {}
         with _pcm_lock:
             self._raise_if_disconnected()
-            self._send_event("progress", stage="pcm", message=pcm_message)
+            self._send_event("progress", stage="pcm", message=pcm_message, **named)
             mono, stereo = extract_audio(path, ss=ss, duration=duration, channels=channels)
             self._raise_if_disconnected()
-            self._send_event("progress", stage="analyze", message=analyze_message)
+            self._send_event("progress", stage="analyze", message=analyze_message, **named)
             return analyze_track(mono, label=label, stereo_data=stereo)
 
     def _run_single(self, source: str, duration_min: float | None):
@@ -483,7 +485,7 @@ class AnalyzeHandler(GuiHandler):
 
             path, label = resolve_source(source, workdir)
             self._send_event("progress", stage="download",
-                             message=f"Loaded: {label}")
+                             message="Loaded", name=label)
 
             ch, total_sec = probe_info(path)
 
@@ -509,7 +511,7 @@ class AnalyzeHandler(GuiHandler):
             cached = _cache_get(source, duration_min)
             if cached:
                 self._send_event("progress", stage="cache",
-                                 message=f"[{i+1}/{n}] Cached: {cached.get('label', source)}")
+                                 message=f"[{i+1}/{n}] Cached", name=cached.get("label", source))
                 track_dicts[i] = cached
             else:
                 to_analyze.append((i, source))
@@ -519,7 +521,7 @@ class AnalyzeHandler(GuiHandler):
                 for i, source in to_analyze:
                     self._raise_if_disconnected()
                     self._send_event("progress", stage="download",
-                                     message=f"[{i+1}/{n}] Loading: {source}")
+                                     message=f"[{i+1}/{n}] Loading", name=source)
                     sub = os.path.join(workdir, str(i))
                     os.makedirs(sub, exist_ok=True)
                     path, label = resolve_source(source, sub)
@@ -530,8 +532,7 @@ class AnalyzeHandler(GuiHandler):
                         ss, dur, _ = compute_middle(total_sec, duration_min)
 
                     result = self._analyze_pcm(path, label, ss, dur, ch,
-                                               f"[{i+1}/{n}] Extracting PCM: {label}",
-                                               f"[{i+1}/{n}] Analyzing: {label}")
+                                               f"[{i+1}/{n}] Extracting PCM", f"[{i+1}/{n}] Analyzing", name=label)
 
                     rd = result.to_dict()
                     rd["meta"] = _make_meta(source, recorded_minutes(duration_min, ss))

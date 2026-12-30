@@ -361,8 +361,8 @@ sequenceDiagram
 | `/load` | POST | 単体解析の JSON を読み込む (比較の JSON は拒否する)。複数ファイルの選択に対応する (`allow_multiple=True`)。描画に必要なフィールドが欠けた単一ファイル (`missing_result_fields()`) には `schema_outdated` フラグを返す。フィールドがすべてそろい、`meta.duration_min` の無いものだけをキャッシュに登録する。`meta.schema_version` が整数でなければ 400 |
 | `/browse` | POST | ローカルの音声ファイルをネイティブダイアログで選ぶ |
 | `/upload` | POST | ドラッグ & ドロップされたファイルを一時的に保存する (octet-stream、最大 500MB) |
-| `/common/settings.js` | GET | py-analyze-common の `settings.js` の前に、設定ファイルに保存したテーマと言語 (`window.analyzeSettingsStored`) を付けて返す。読み込みのたびに設定ファイルを読む (`Cache-Control: no-store`) |
-| `/settings` | POST | テーマか言語のどちらか 1 つだけを設定ファイルに保存する (`{"theme": "light" \| "dark" \| "auto"}` または `{"lang": "en" \| "ja"}`)。それ以外は 400、保存の失敗は 500。レスポンスは保存後の `{"theme", "lang"}` |
+| `/common/settings.js` | GET | py-analyze-common の `settings.js` の前に、設定ファイルに保存したテーマ・言語・タイトルの表示 (`window.analyzeSettingsStored`) を付けて返す。読み込みのたびに設定ファイルを読む (`Cache-Control: no-store`) |
+| `/settings` | POST | テーマ・言語・タイトルの表示のどれか 1 つだけを設定ファイルに保存する (`{"theme": "light" \| "dark" \| "auto"}`、`{"lang": "en" \| "ja"}`、`{"titles": "show" \| "hide"}`)。それ以外は 400、保存の失敗は 500。レスポンスは保存後の `{"theme", "lang"}` (`titles` は `hide` の間だけ付く) |
 | `/update/status` | POST | 現在の版、このビルドが自分を更新できるか、起動時の確認の設定 (`{"current", "supported", "launch_check"}`) |
 | `/update/settings` | POST | 起動時の確認の設定を保存する (`{"launch_check": true \| false}`。真偽値以外は 400、保存の失敗は 500) |
 | `/update/check` | POST | 最新リリースの `latest.json` を読み、新しい版があれば `{"available": true, "version"}`、無ければ `{"available": false}` を返す。取得または解釈の失敗は 502 |
@@ -653,9 +653,19 @@ Canvas チャートは `getThemeColors()` で描画時にテーマカラーを�
 
 light / dark / auto の 3 状態を、CSS 変数 + `[data-theme]` で持つ。選択は設定ファイルの `theme` に保存し ([テーマと言語の保存](#テーマと言語の保存))、保存された値が `light` / `dark` 以外なら auto として扱う。トグルは light -> dark -> auto の順に回り、アイコンは太陽 / 三日月 / 半分塗った円の SVG である (py-analyze-common の `analyze_common/web/ui.js` の `_createThemeIcon()` が生成する)。auto では `prefers-color-scheme` の変化を購読して適用し直す。最初の適用は描画の前に行う ([ホワイトフラッシュ防止](#ホワイトフラッシュ防止))。
 
+### タイトルを伏せる
+
+ツールバーの先頭にある目のボタンは、音源のタイトル・URL・ファイルのパスを伏せる。仕組みは py-analyze-common の `docs/architecture.ja.md` の「Hidden titles」にある。このアプリでは:
+
+- `frontend/main.js` の `_shownData(data)` が、描く結果を返す。いつもはデータそのもの、伏せている間は、それぞれのラベルを「Track n」にして音源を抜いた写しである。画面も保存する画像もこれから描くので、表・凡例・チャートはそれぞれで判定しなくてよい
+- スペクトルの無いトラックには、Transfer Function が無い。それぞれのラベルには、そのトラック自身の番号を `track_index` から付ける (トラック 2 に無いときは「Track 3 − Track 1」)
+- `_fileLabel()` は、保存するファイルの名前を分析の日時にする
+- 旧形式の JSON を開いたときの確認には、音源を出さない。エラーの行と保存した JSON は、音源を伏せない
+- 進捗のイベントは、音源を `message` と分けて `name` で送る: `{"type": "progress", "stage": "pcm", "message": "[1/2] Extracting PCM", "name": "Video Title"}`
+
 ### アクセントカラー
 
-analyze-spectrum は青 (`--accent: #1565C0`)、analyze-loudness は紫 (`--accent: #9C27B0`) を使う。色は領域で分ける: 青 = 周波数スペクトル、紫 = ラウドネス (音量)。CSS 変数の名前は両方のプロジェクトで共通である (`--text` / `--bg-card` / `--text-secondary` / `--text-muted` など)。両方のアプリで同じ CSS 変数と規則は py-analyze-common の `analyze_common/web/common.css` にあり、`gui.py` が `/common/common.css` として配信する (PyInstaller の spec が `analyze_common/web` に同梱する)。`index.html` はそれを `style.css` の前に読み込み、`style.css` は残りの変数 (アクセントカラーなど) とアプリ自身の規則を持つ。狭い画面向けの `@media (max-width: 480px)` の中の `h1` は、各 `style.css` の `h1` より後に来なければならないので、`style.css` に残す。
+analyze-spectrum は青 (`--accent: #1565C0`)、analyze-loudness は紫 (`--accent: #9C27B0`) を使う。色は領域で分ける: 青 = 周波数スペクトル、紫 = ラウドネス (音量)。CSS 変数の名前は両方のプロジェクトで共通である (`--text` / `--bg-card` / `--text-secondary` / `--text-muted` など)。両方のアプリで同じ CSS 変数と規則は py-analyze-common の `analyze_common/web/common.css` にあり、`gui.py` が `/common/common.css` として配信する (PyInstaller の spec が `analyze_common/web` に同梱する)。`index.html` はそれを `style.css` の前に読み込み、`style.css` は残りの変数 (アクセントカラーなど) とアプリ自身の規則を持つ。狭い画面向けの `@media` (760px 以下: ツールバーの下に置く、480px 以下: 小さくする) の中の `h1` は、各 `style.css` の `h1` より後に来なければならないので、`style.css` に残す。
 
 ### i18n (言語)
 
@@ -663,12 +673,12 @@ analyze-spectrum は青 (`--accent: #1565C0`)、analyze-loudness は紫 (`--acce
 
 ### テーマと言語の保存
 
-テーマと言語の選択は、自動更新の「Check at launch」と同じ設定ファイルに持つ (場所は[自動更新](#自動更新)の「設定」の行)。webview の localStorage を使わない理由は `vendor/py-analyze-common/docs/auto-update.ja.md` の「The "Check at launch" setting」の節にある。
+テーマと言語、タイトルの表示の選択は、自動更新の「Check at launch」と同じ設定ファイルに持つ (場所は[自動更新](#自動更新)の「設定」の行)。webview の localStorage を使わない理由は `vendor/py-analyze-common/docs/auto-update.ja.md` の「The "Check at launch" setting」の節にある。
 
 - 仕組みそのものは py-analyze-common にあり、analyze-loudness と共有する: 値の検証、ウィンドウの背景色、ページへ渡すスクリプトは `analyze_common/ui_settings.py` の `UiSettings`、ページ側の読み書きは `analyze_common/web/settings.js` (`window.analyzeSettings`。spec が同梱する)
 - `gui.py` は設定ファイルの `SettingsStore` を 1 つだけ作り (`_settings`)、`Updater` と `UiSettings` の両方へ渡す。両者は同じファイルを同じロックで読み書きする
-- ページは保存された値を `/common/settings.js` で受け取る。`main.js` はテーマか言語を切り替えるたびに `window.analyzeSettings.save()` で `/settings` へ保存する。保存は 1 つずつ順に送るので、すばやく切り替えても、最後に選んだ値が残る
-- 保存に失敗したとき、選んだテーマ / 言語はアプリを閉じるまで有効で、ステータス行に原因を出す (`err.setting_save_failed`)
+- ページは保存された値を `/common/settings.js` で受け取る。`main.js` はテーマ・言語・タイトルの表示を切り替えるたびに `window.analyzeSettings.save()` で `/settings` へ保存する。保存は 1 つずつ順に送るので、すばやく切り替えても、最後に選んだ値が残る
+- 保存に失敗したとき、選んだテーマ / 言語 / タイトルの表示はアプリを閉じるまで有効で、ステータス行に原因を出す (`err.setting_save_failed`)
 
 ### ホワイトフラッシュ防止
 
@@ -695,7 +705,7 @@ sequenceDiagram
 
     Note over HTML: head
     HTML->>PY: GET /common/settings.js
-    PY->>SF: theme と lang を読む
+    PY->>SF: theme・lang・titles を読む
     PY-->>HTML: window.analyzeSettingsStored + settings.js
     HTML->>HTML: common/boot.js が html に data-theme と lang を付与
     HTML->>CSS: CSS カスタムプロパティ解決
@@ -848,7 +858,7 @@ graph LR
 - `yt-dlp-ejs` — yt-dlp が deno で動かす、YouTube のチャレンジを解くスクリプト。yt-dlp の `pin` extra の版に固定する。yt-dlp 自身の PyInstaller フック (`yt_dlp/__pyinstaller/hook-yt_dlp.py`) がその `.js` ファイルを同梱する。これが無いと yt-dlp は `n challenge solving failed: Some formats may be missing` と警告する。`tests/test_yt_dlp_ejs.py` は、その版かスクリプトが、入っている yt-dlp の受け付けるものでないときに失敗し、Dependabot は yt-dlp と yt-dlp-ejs を 1 つのプルリクエストで動かす (`.github/dependabot.yml` の `yt-dlp` グループ)
 - `certifi` — 自動更新の HTTPS 接続が使う CA 証明書 (`gui` extra。frozen の macOS アプリでは、同梱の OpenSSL が指す CA のパスが利用者の Mac に存在しない)。PyInstaller は certifi が無くても警告だけで先へ進むので、py-analyze-common の `analyze_common/build.py` の `check_prerequisites()` (`build.py` が動かす) が、certifi を import できないときにビルドを止める
 - ffmpeg, ffprobe, deno — `build_assets/bin/` から同梱する。macOS では、`build_assets/ffmpeg.json` がリリースの `NOTICES.txt` (ffmpeg / ffprobe に組み込んだ libopus と dav1d のソースファイルの著作権表示) を指すときは `build_assets/bin/ffmpeg-NOTICES.txt` も、spec が `THIRD_PARTY_LICENSES.txt` と同じ階層に同梱する
-- `py-analyze-common` — git submodule (`vendor/py-analyze-common`)。OS の検出、subprocess の kwargs、ダークモードの検出、ffmpeg / ffprobe のラッパー、yt-dlp でのダウンロード、JSON のサニタイズ、自動更新、テーマと言語の保存を提供する。pyproject.toml には載せず、`sys.path` 注入で使う
+- `py-analyze-common` — git submodule (`vendor/py-analyze-common`)。OS の検出、subprocess の kwargs、ダークモードの検出、ffmpeg / ffprobe のラッパー、yt-dlp でのダウンロード、JSON のサニタイズ、自動更新、テーマ・言語・タイトルの表示の保存を提供する。pyproject.toml には載せず、`sys.path` 注入で使う
 
 ## セキュリティ
 
@@ -872,7 +882,7 @@ graph LR
 
 - フロントエンドの DOM 操作は `textContent` ベース (ユーザー入力の HTML 解釈なし)
 - `showError()` (`vendor/py-analyze-common/src/analyze_common/web/ui.js` の `_renderError()`) は `textContent = ""` でクリア後、`textContent` でメッセージを設定
-- `/load` が古い JSON を報告したとき、`_confirmModal()` (`frontend/main.js`) はページ内にモーダルを描き、メッセージと JSON のソースを `textContent` で設定
+- `/load` が古い JSON を報告したとき、`_confirmModal()` (`frontend/main.js`) はページ内にモーダルを描き、メッセージと、タイトルを伏せていなければ JSON のソースを `textContent` で設定
 
 ### ファイルシステム
 

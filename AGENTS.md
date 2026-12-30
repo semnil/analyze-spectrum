@@ -125,13 +125,15 @@ These descriptions are in `docs/architecture.md`, in the section named here. Rea
 | what Load JSON does with the value waiting in the input field | "Keeping the pending source on Load JSON" |
 | how Submit, Remove Track and moving a row decide the mode and the next run | "Frontend state management" |
 | the theme switch | "Theme" |
+| what the eye button hides | "Hidden titles" |
 | the UI strings or the language switch | "i18n (languages)" |
-| where the theme and language are saved | "Saving the theme and language" |
+| where the theme, language and titles mode are saved | "Saving the theme and language" |
 | file drops | "WebView2 drag & drop" |
 
 Rules from those sections:
 
-- The `h1` in `@media (max-width: 480px)` stays in `frontend/style.css`: it has to come after the `h1` in `style.css`
+- The `h1` rules in the narrow-screen `@media` queries stay in `frontend/style.css`: they have to come after the `h1` in `style.css`
+- A new place that shows a title, a URL or a file path of a source draws it from `_shownData()` (page and saved image), writes it with `_setNamedStatus()` (status line; the server sends it as `name`, apart from `message`) or puts it in the field with `_fillUrlInput()`, so the eye button hides it
 - No yt-dlp binary is bundled; `yt_dlp.YoutubeDL` is called directly as a Python library
 - Elements whose text `main.js` writes according to the state (the theme button's `aria-label`, the submit button's text and `aria-label`) do not get `data-i18n*`
 - WebView2's `AllowExternalDrop` is left at its default, true

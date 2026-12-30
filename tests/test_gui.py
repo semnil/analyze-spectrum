@@ -986,6 +986,18 @@ class TestOnePcmAtATime(_Routes):
             connection.close()
         return response, cancel
 
+    def test_progress_messages_leave_the_source_to_the_name_field(self, _mock_webview):
+        """The page hides the name with the titles, so no message holds it."""
+        def progress(path, body):
+            events = [json.loads(line) for line in self._call(_mock_webview, path, body)[1].splitlines()]
+            return [(event["message"], event.get("name")) for event in events if event["type"] == "progress"]
+
+        assert progress("/analyze", {"url": "a.wav"}) == [
+            ("Loading file...", None), ("Loaded", "a.wav"), ("Extracting PCM...", None), ("Analyzing spectrum...", None)]
+        assert progress("/compare", {"sources": ["a.wav", "b.wav"]}) == [
+            ("[1/2] Cached", "a.wav"), ("[2/2] Loading", "b.wav"), ("[2/2] Extracting PCM", "b.wav"),
+            ("[2/2] Analyzing", "b.wav"), ("Computing transfer functions...", None)]
+
     def test_track_of_a_comparison_is_freed_before_the_next_one_is_fetched(self, _mock_webview):
         status, data = self._call(_mock_webview, "/compare", {"sources": ["a.wav", "b.wav", "c.wav"]})
         assert status == 200
@@ -1006,7 +1018,7 @@ class TestOnePcmAtATime(_Routes):
 
         self.on_analyze = on_analyze
         self._start(_server, "a.wav", b'"analyze"')[1]()
-        response, _ = self._start(_server, "b.wav", b"Loaded: b.wav")
+        response, _ = self._start(_server, "b.wav", b'"name": "b.wav"')
         b_loaded.set()
         assert json.loads(response.read().splitlines()[-1])["type"] == "result"
         self._wait_for_requests(_server)
@@ -1017,7 +1029,7 @@ class TestOnePcmAtATime(_Routes):
         release = threading.Event()
         self.on_analyze = lambda label: release.wait(5)
         self._start(_server, "a.wav", b'"analyze"')[1]()
-        self._start(_server, "b.wav", b"Loaded: b.wav")[1]()
+        self._start(_server, "b.wav", b'"name": "b.wav"')[1]()
         release.set()
         self._wait_for_requests(_server)
         assert self.extracted == ["a.wav"]
