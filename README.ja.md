@@ -150,7 +150,7 @@ graph LR
     A["pywebview<br>(WebView2 / WebKit)"] -->|"HTTP<br>127.0.0.1:random"| B["ローカル HTTP サーバー<br>(src/analyze_spectrum/gui.py)"]
     B -->|"NDJSON ストリーム"| C["分析パイプライン"]
     C --> D["yt_dlp.YoutubeDL API / ローカルファイル"]
-    D --> E["ffmpeg で PCM に変換<br>(mono + stereo float32, 48kHz)"]
+    D --> E["ffmpeg の f32le 48kHz、<br>続けて mono + 全チャンネルの配列"]
     E --> F["scipy.signal.welch<br>(スペクトル分析)"]
     F --> G["JSON の結果<br>{summary, spectrum, bands}"]
     G --> A
@@ -222,7 +222,7 @@ graph LR
     src --> src_gui["gui.py<br>pywebview + ローカル HTTP サーバー (GUI)"]
     src --> src_dl["download.py<br>yt_dlp.YoutubeDL API、ソースの解決"]
     src --> src_ana["analysis.py<br>Welch PSD、1/3 オクターブ、指標、EQ 推定"]
-    src --> src_pcm["pcm.py<br>ffmpeg での PCM 変換 (mono + stereo)"]
+    src --> src_pcm["pcm.py<br>ffmpeg の f32le、続けて mono + 全チャンネルの配列"]
     src --> src_upd["update.py<br>自動更新でこのアプリを表す値 (UPDATE_CONFIG: リリースのリポジトリ、公開鍵)"]
     root --> fe["frontend/"]
     fe --> fe_idx["index.html"]

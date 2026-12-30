@@ -24,7 +24,8 @@ jobs:
     timeout-minutes: 50
     permissions:
       contents: read
-      # The Codecov upload authenticates with GitHub's OIDC token instead of a stored token.
+      # The Codecov upload authenticates with GitHub's OIDC token (use_oidc below) instead of a stored token, so the
+      # repository holds no Codecov token.
       id-token: write
     defaults:
       run:
@@ -121,14 +122,17 @@ jobs:
           key: ${{ steps.playwright-restore.outputs.cache-primary-key }}
 
       - name: Run Tests ✅
+        # What --cov measures is in [tool.coverage.run] of pyproject.toml.
         run: pytest -q --cov --cov-report=xml --js-coverage=coverage-js.lcov
 
       - name: Upload Coverage 📤
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         timeout-minutes: 5
-        # On a pull request a failed upload fails the job, so the run that lost it is red: an upload that never
-        # arrives leaves the required codecov/project unreported (AGENTS.md, "Tests"). On a push to master the run stays
-        # green.
+        # On a pull request a failed upload fails the job (fail_ci_if_error), so the run that lost it is red: an upload
+        # that never arrives leaves codecov/project, a required check of master (AGENTS.md, "Tests"), unreported.
+        # On a push to master the run stays green (continue-on-error).
+        # Codecov reports codecov/project once the upload has arrived, after the run. ffmpeg-watch.yml's land therefore
+        # hands its merges to GitHub's auto-merge, which waits for it.
         continue-on-error: ${{ github.event_name != 'pull_request' }}
         with:
           fail_ci_if_error: true

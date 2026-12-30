@@ -28,7 +28,7 @@ graph LR
     A -->|"HTTP<br>127.0.0.1:random"| B
     B -->|"NDJSON ストリーム"| C
     C -->|"yt_dlp API / ローカルファイル"| D
-    D -->|"ffmpeg の f32le 48kHz、続けて mono + stereo の配列"| E
+    D -->|"ffmpeg の f32le 48kHz、続けて mono + 全チャンネルの配列"| E
     E -->|"JSON の結果"| B
     B -->|"NDJSON イベント"| A
 ```
@@ -117,7 +117,7 @@ graph LR
     src --> src_cli["cli.py<br>argparse と CLI の流れ"]
     src --> src_gui["gui.py<br>pywebview とローカル HTTP サーバー"]
     src --> src_dl["download.py<br>yt_dlp.YoutubeDL API、ffprobe での長さの取得"]
-    src --> src_pcm["pcm.py<br>ffmpeg での PCM 変換 (mono + stereo)"]
+    src --> src_pcm["pcm.py<br>ffmpeg の f32le、続けて mono + 全チャンネルの配列"]
     src --> src_upd["update.py<br>自動更新でこのアプリを表す UPDATE_CONFIG (公開鍵、mutex の名前)"]
     root --> fe["frontend/"]
     fe --> fe_idx["index.html"]
@@ -211,7 +211,7 @@ flowchart TD
 
 解析パイプラインの各段:
 
-1. **PCM 抽出**: mono (`pan=mono|c0=0.5*c0+0.5*c1`、レベルを保つ) + stereo (True Peak 用)
+1. **PCM 抽出**: ffmpeg が音源の全チャンネルを書き出し (True Peak 用)、`extract_audio()` がそこからレベルを保ってモノラルの PCM を作る ([PCM 変換 (モノラルへのダウンミックス)](#pcm-変換-モノラルへのダウンミックス))
 2. **Welch PSD**: `scipy.signal.welch(data, fs=48000, nperseg=4096, noverlap=2048)`
 3. **1/3 オクターブバンド解析**: 25Hz-10kHz (27 バンド)。FFT ビンの無いバンド (このパラメーターでは 40Hz) は PSD の補間で推定する
 4. **Band energy**: Sub (20-80Hz), Low (80-200Hz), Low-Mid (200-500Hz), Mid (500-2kHz), Presence (2-5kHz), Air (5-10kHz)
@@ -228,18 +228,24 @@ flowchart TD
 
 ### PCM 変換 (モノラルへのダウンミックス)
 
-ffmpeg の既定の `-ac 1` は `sqrt(2)/2 * L + sqrt(2)/2 * R` の係数を使い、
-相関のあるステレオ信号に +3 dB のゲインを足す。このツールは
-`pan=mono|c0=0.5*c0+0.5*c1` を使い、チャンネルごとのレベルを保つ。
-True Peak は ITU-R BS.1770 に従い、ステレオの PCM でチャンネルごとに別々に測る。
+`src/analyze_spectrum/pcm.py` の `extract_audio()` は、ffmpeg に音源の全チャンネルを書き出させ
+(`-ac <チャンネル数>`。数は `probe_info()` が読む)、そこから numpy でモノラルの PCM を作る:
+
+- 1 チャンネル: そのまま使う
+- 2 チャンネル: `0.5*L + 0.5*R`。チャンネルごとのレベルを保つ
+- 3 チャンネル以上: 全チャンネルの平均。どのチャンネル (LFE、センター、サラウンド) も落とさない
+
+ffmpeg 自身のダウンミックス (`-ac 1`) は使わない。係数の `sqrt(2)/2 * L + sqrt(2)/2 * R` が、
+相関のあるステレオ信号に +3 dB のゲインを足す。
+True Peak は ITU-R BS.1770 に従い、音源の全チャンネルの PCM でチャンネルごとに別々に測り、いちばん高い値を結果にする。
 
 ### 解析パラメーター
 
 | パラメーター | 値 | 根拠 |
 |-----------|-------|-----------|
 | サンプルレート | 48000 Hz | 音声制作の標準 |
-| モノラルへのダウンミックス | `0.5*L + 0.5*R` | チャンネルごとのレベルを保つ (ffmpeg の既定の `sqrt(2)/2` は使わない) |
-| True Peak | ステレオ、チャンネルごと | ITU-R BS.1770 に準拠 |
+| モノラルへのダウンミックス | `0.5*L + 0.5*R`。3 チャンネル以上は全チャンネルの平均 | チャンネルごとのレベルを保つ (ffmpeg の既定の `sqrt(2)/2` は使わない) |
+| True Peak | 全チャンネルを別々に測り、いちばん高い値を結果にする | ITU-R BS.1770 に準拠 |
 | PCM の形式 | float32 | numpy がそのまま扱え、量子化が無い |
 | Welch の nperseg | 4096 | 窓の長さ約 85ms、周波数分解能 11.7 Hz |
 | Welch の overlap | 50% (2048) | Welch 法の標準 |
@@ -711,6 +717,9 @@ sequenceDiagram
     HTML->>CSS: CSS カスタムプロパティ解決
 ```
 
+- `frontend/index.html` の `<head>` は、`common/settings.js`・`common/i18n.js`・`i18n.js`・`common/boot.js` を、この順に CSS より前に読み込む。`boot.js` は `window.analyzeSettings.theme` からテーマを決めて `data-theme` に入れ、`lang` を `i18n.js` が決めた言語にする
+- macOS の pywebview は、最初の読み込みが終わった後に WKWebView をウィンドウに付け、WKWebView は最初の描画まで白を描く。`gui.py` が `webview.create_window()` の直後に呼ぶ `show_window_color_until_paint()` が WKWebView の背景を切るので、ページが描かれるまでウィンドウの `background_color` が見える (仕組みは `vendor/py-analyze-common/AGENTS.md` の「Theme and language settings」の節)
+
 ### 自動更新
 
 更新の流れ、利用者に見えること、検証するもの、OS ごとの適用は [py-analyze-common の自動更新の文書](https://github.com/semnil/py-analyze-common/blob/main/docs/auto-update.ja.md) にある。このアプリが持つのは `src/analyze_spectrum/update.py` の `UPDATE_CONFIG`、`src/analyze_spectrum/gui.py` の終了処理 (`_exit_for_update()`)、`frontend/main.js` のダウンロード中の操作の停止 (`_setUpdateLock()`) である。
@@ -894,7 +903,7 @@ graph LR
 
 - ビルド時アセット: uPlot と macOS の ffmpeg / ffprobe はリポジトリの SHA-256 (`build_assets/checksums.json`、`build_assets/ffmpeg.json`) と照合する
 - リリースのジョブは Python パッケージをハッシュで固定した `requirements/*.txt` からだけ入れ、Inno Setup と create-dmg は `.github/workflows/release.yaml` の SHA-256 と照合したダウンロードから入れる
-- Frozen build は `_MEIPASS/bin` を `PATH` の先頭に置く
+- Frozen build は `_MEIPASS/bin` を `PATH` の先頭に置く (`src/analyze_spectrum/gui.py` の `main()`)
 - 自動更新の取得物は Ed25519 の署名をアプリに組み込んだ公開鍵で検証してから適用する ([自動更新](#自動更新))
 
 ## 設計判断
@@ -926,6 +935,13 @@ scipy.signal.welch は内部でセグメント数 × 周波数ビンの中間配
 ### yt-dlp は Python API で使う (バイナリーは同梱しない)
 
 `yt_dlp.YoutubeDL` を Python ライブラリーとして直接呼び、音声は `FFmpegExtractAudio` のポストプロセッサーで抽出する。バイナリーを同梱しないことで、macOS 向けに codesign で署名し直すときに起きる Team ID の不一致を根本から避ける (onefile のバイナリーの中の Python.framework は署名し直せず、hardened runtime に拒否される)。
+
+### ffmpeg / ffprobe を絶対パスで起動する
+
+ffmpeg・ffprobe・yt-dlp の deno は、py-analyze-common の `find_executable()` が返す絶対パスで起動する。`find_executable()` は PATH の絶対パスの項目だけを順に探す。Frozen build では、その先頭が同梱の `bin` フォルダーになる (「セキュリティ」の「ビルド・配布」)。理由は `vendor/py-analyze-common/AGENTS.md` の「Programs start by absolute path (find_executable)」の節にある。
+
+- `src/analyze_spectrum/pcm.py` の `extract_audio()` は ffmpeg を起動する。py-analyze-common の `probe_info()` は ffprobe を起動し、`download_audio()` は ffmpeg と deno のパスを yt-dlp に渡す
+- 動かすプログラム (`extract_audio()` / `download_audio()` は ffmpeg、`probe_info()` は ffprobe) が PATH に無いときは、プロセスを起動せずに `FileNotFoundError` を送出する
 
 ### PCM 変換の方式
 
@@ -1044,7 +1060,7 @@ flowchart TD
 
 ### ffmpeg / ffprobe のバイナリーのテスト
 
-ここの `tests/test_ffmpeg_binary.py` は、numpy で書いた 48 kHz 16-bit ステレオの WAV (左右で別の正弦波) を、PATH の ffmpeg / ffprobe とアプリの `extract_audio()` / `probe_info()` で読み、返ってきた float32 の PCM が書いたサンプルの 1/32768 倍と一致すること (中盤からの切り出しを含む)、チャンネル数と長さを確かめる。
+ここの `tests/test_ffmpeg_binary.py` は、numpy で書いた 48 kHz 16-bit ステレオの WAV (左右で別の正弦波) を、PATH の ffmpeg / ffprobe とアプリの `extract_audio()` / `probe_info()` で読み、返ってきた float32 の PCM が書いたサンプルの 1/32768 倍と一致すること (中盤からの切り出しを含む)、チャンネル数と長さを確かめる。`EXPECT_FFMPEG_DIR` を渡すと、そのフォルダーを PATH の先頭に置き、アプリが起動に使う `find_executable()` が両方をそこから見つけなければテストは失敗する。
 
 ## 既知の制限
 

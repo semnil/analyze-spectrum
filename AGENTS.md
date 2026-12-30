@@ -6,7 +6,7 @@ Built on the same architecture as analyze-loudness (pywebview + a local HTTP ser
 
 ## Documentation languages
 
-- **Override of the global CLAUDE.md's 「ドキュメント」 language rule**: this file is written entirely in English, and the documents are maintained in both English and Japanese — English at `README.md` and `docs/<name>.md`, Japanese at `README.ja.md` and `docs/<name>.ja.md`
+- **Override of the language rule in the global rules' `rules-documents.md`**: this file is written entirely in English, and the documents are maintained in both English and Japanese — English at `README.md` and `docs/<name>.md`, Japanese at `README.ja.md` and `docs/<name>.ja.md`
 
 ## Architecture overview
 
@@ -15,7 +15,7 @@ graph LR
     A["pywebview<br>(WebView2 / WebKit)"] -->|"HTTP<br>127.0.0.1:random"| B["Local HTTP server<br>(gui.py)"]
     B -->|"NDJSON stream"| C["Analysis pipeline"]
     C --> D["yt_dlp.YoutubeDL API / local file"]
-    D --> E["PCM with ffmpeg<br>(mono + stereo float32, 48kHz)"]
+    D --> E["ffmpeg f32le 48kHz,<br>then mono + all-channel arrays"]
     E --> F["scipy.signal.welch<br>(spectral analysis)"]
     F --> G["JSON response<br>{summary, spectrum, bands}"]
     G --> A
@@ -25,8 +25,8 @@ graph LR
 
 The steps of the pipeline and their formulas, the reference standards and the value and rationale of each parameter are in `docs/architecture.md`: sections "Analysis pipeline", "PCM conversion (mono downmix)", "Analysis parameters" and "Reference standards". Read them before changing a step, a metric or a constant in `src/analyze_spectrum/analysis.py` or `src/analyze_spectrum/pcm.py`.
 
-- The mono PCM comes from `pan=mono|c0=0.5*c0+0.5*c1`, never from ffmpeg's `-ac 1` (its coefficients add +3 dB to a correlated stereo signal)
-- True Peak is measured on the stereo PCM, for each channel separately (ITU-R BS.1770)
+- The mono PCM is mixed in `pcm.py` from the source's channels (stereo `0.5*L + 0.5*R`, 3 or more channels the mean), never by letting ffmpeg downmix with `-ac 1` (its coefficients add +3 dB to a correlated stereo signal)
+- True Peak is measured on the PCM of all the source's channels, for each channel separately, and the highest one is the result (ITU-R BS.1770)
 
 ## Directory layout
 
@@ -98,7 +98,7 @@ python build.py --ffmpeg-only && EXPECT_FFMPEG_DIR=build_assets/bin pytest -q te
 
 The procedures this app shares with analyze-loudness (running the tests from a git worktree, test runs for each commit of a pull request, probing the real app on macOS) are in `vendor/py-analyze-common/docs/development.md`.
 
-CI (`.github/workflows/ci.yaml`) runs `pytest -q --cov --cov-report=xml --js-coverage=coverage-js.lcov` and uploads `coverage.xml` and `coverage-js.lcov` to Codecov with `codecov/codecov-action`. The job's `id-token: write` lets the upload authenticate with GitHub's OIDC token (`use_oidc: true`), so the repository holds no Codecov token. On a pull request a failed upload fails `Test 🧪` (`fail_ci_if_error: true`); on a push to master the step's `continue-on-error` leaves the run green ([.github/workflows/ci.yaml:127](https://github.com/semnil/analyze-spectrum/blob/b1c8aecc3e72cc931936d52c057dadf17cd86c4d/.github/workflows/ci.yaml#L127)). `codecov/project` is a required check of master, reported by Codecov once the upload has arrived, after the run; `ffmpeg-watch.yml`'s land therefore hands its merges to auto-merge, which waits for it. `codecov/patch` is not required. `vendor/py-analyze-common` is not measured here (`source_pkgs` names this package only); py-analyze-common's own CI uploads its coverage.
+`codecov/project` is a required check of master; `codecov/patch` is not. Before changing `.github/workflows/ci.yaml`, read its comments: how the coverage reaches Codecov and what a failed upload does are there.
 
 What each test file covers and how the following work are in `docs/architecture.md`, section "Tests": "Test layout", "JavaScript coverage" (what `--js-coverage` counts and when it fails a test), "Browser operation tests" (`tests/test_browser_operations.py`) and "ffmpeg / ffprobe binary test" (`tests/test_ffmpeg_binary.py`). Read them before adding a test file or changing those tests.
 
@@ -129,6 +129,8 @@ These descriptions are in `docs/architecture.md`, in the section named here. Rea
 | the UI strings or the language switch | "i18n (languages)" |
 | where the theme, language and titles mode are saved | "Saving the theme and language" |
 | file drops | "WebView2 drag & drop" |
+| what the `<head>` of `frontend/index.html` loads, `boot.js`, or the window's color while the page loads | "White-flash prevention" |
+| how ffmpeg, ffprobe or deno is started | "Starting ffmpeg / ffprobe by absolute path" |
 
 Rules from those sections:
 
@@ -138,6 +140,14 @@ Rules from those sections:
 - Elements whose text `main.js` writes according to the state (the theme button's `aria-label`, the submit button's text and `aria-label`) do not get `data-i18n*`
 - WebView2's `AllowExternalDrop` is left at its default, true
 - `gui.py` creates only one `SettingsStore` for the settings file (`_settings`) and passes it to both `Updater` and `UiSettings`
+- The `<head>` of `frontend/index.html` loads `common/settings.js`, `common/i18n.js`, `i18n.js` and `common/boot.js`, in this order, before the CSS
+- `gui.py` calls `show_window_color_until_paint()` right after `webview.create_window()`
+- `extract_audio()` starts ffmpeg by the absolute path that py-analyze-common's `find_executable()` returns
+
+### Accessibility and engine behavior
+
+- Before a change made for accessibility reasons is proposed or made, measure whether it changes the appearance or an output file (a saved PNG and the like), and give the result with the proposal.
+- The behavior of an engine is measured in that engine before it is written down, never inferred from a specification such as ARIA. What cannot be measured is written as not measured, with what would settle it.
 
 ### yt-dlp version pin
 
@@ -150,18 +160,6 @@ The reason is in the "Building a consumer (build)" section of `vendor/py-analyze
 ### Bundled ffmpeg pin
 
 `build_assets/ffmpeg.json` holds the pin. How each OS bundles it, how it is updated and how the release build checks the distributed copies are in the "Bundled ffmpeg pin (ffmpeg_release)" section of `vendor/py-analyze-common/AGENTS.md`.
-
-### Starting ffmpeg / ffprobe by absolute path
-
-`extract_audio()` in `src/analyze_spectrum/pcm.py`, and py-analyze-common's `probe_info()` / `download_audio()`, start ffmpeg / ffprobe (and yt-dlp's deno) by the absolute path that py-analyze-common's `find_executable()` returns. It searches only the absolute entries of PATH, in order; the frozen app puts the bundled `bin` folder at the front of PATH (`main()` in `src/analyze_spectrum/gui.py`). The reason is in the "Programs start by absolute path (find_executable)" section of `vendor/py-analyze-common/AGENTS.md`. When the program they run is not on PATH (ffmpeg for `extract_audio()` / `download_audio()`, ffprobe for `probe_info()`), they raise `FileNotFoundError` without starting a process. `tests/test_ffmpeg_binary.py` checks `EXPECT_FFMPEG_DIR` with the same `find_executable()`.
-
-### White-flash prevention
-
-A 3-part setup that prevents flicker on page load:
-
-- **Frontend** (`frontend/index.html`): the `<head>` loads `common/settings.js`, `common/i18n.js` and `i18n.js`, and then py-analyze-common's `common/boot.js`, before the CSS paint, resolves the theme from `window.analyzeSettings.theme` and sets the `data-theme` attribute on `<html>`, and sets the `lang` attribute to the language `i18n.js` decided
-- **Backend** (`gui.py`): `analyze_common.ui_settings.UiSettings.background_color()` decides pywebview's `background_color` from the theme in the settings file. auto (including when nothing is saved) follows the OS dark mode setting (`analyze_common.theme.is_dark_mode()`: the registry's `AppsUseLightTheme` on Windows, `AppleInterfaceStyle` on macOS)
-- **macOS webview** (`gui.py` calls `analyze_common.ui_settings.show_window_color_until_paint()` right after `create_window()`): pywebview attaches the WKWebView to the window after the first load finishes, and the WKWebView draws white until its first paint. It turns off the WKWebView's background and shows the window's `background_color` until the page is drawn (the mechanism is in the "Theme and language settings" section of `vendor/py-analyze-common/AGENTS.md`)
 
 ### Schema versioning
 
@@ -179,7 +177,7 @@ Why `webview.start(icon=...)` gets the icon only on Windows, and what the AppUse
 
 ### pywebview file_types constraint
 
-pywebview 6.x's `parse_file_type()` validates the description part of `file_types` with `[\w ]+`. Including a slash (`/`), a hyphen (`-`) or the like raises `ValueError`, so descriptions are written only with space-separated alphanumerics (e.g. "Audio Video Files").
+Descriptions in pywebview's `file_types` use only letters, digits, underscores and spaces: `parse_file_type()` raises `ValueError` on anything else.
 
 ### Auto-update
 
