@@ -336,15 +336,75 @@ def test_truncated_text_keeps_whole_characters(monkeypatch):
                     const full = ctx.measureText(text).width;
                     const rows = [];
                     for (let maxW = 20; maxW < full; maxW += 3) rows.push(_truncText(ctx, text, maxW));
-                    return {rows, lone: rows.filter(row => /[\uD800-\uDBFF]\.\.\.$/.test(row)).length};
+                    const names = [0, 1].map(n => safeName('x'.repeat(n) + '\u{1F3B5}'.repeat(60)));
+                    return {rows, lone: rows.filter(row => /[\uD800-\uDBFF]\.\.\.$/.test(row)).length, names};
                 }""")
                 assert results["rows"]
                 assert results["lone"] == 0
+                # The label in a saved file's name: at most 80 UTF-16 code units, two of them an emoji.
+                assert results["names"] == ["\U0001F3B5" * 40, "x" + "\U0001F3B5" * 39]
             finally:
                 browser.close()
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.mark.skipif(not _HAS_PLAYWRIGHT, reason="playwright not installed")
+@pytest.mark.parametrize("kind", ["single", "compare"])
+@pytest.mark.parametrize("name", ["Song", "W" * 150], ids=["short", "long"])
+def test_png_names_stay_inside_the_image_and_clear_of_the_version(name, kind, monkeypatch):
+    from playwright.sync_api import sync_playwright
+    from analyze_spectrum import gui
+
+    monkeypatch.setattr(gui._updater, "status", lambda: {"supported": False, "launch_check": False})
+    samples = np.random.default_rng(7).normal(0, 0.05, 12000)
+    tracks = [analyze_track(samples, label=name), analyze_track(samples * 2, label=name)]
+    data = compare_tracks(tracks).to_dict() if kind == "compare" else tracks[0].to_dict()
+    data["meta"] = {"version": "10.20.30"}
+    server = _app_server("analyze_spectrum.gui")
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                page = browser.new_page(viewport={"width": 1100, "height": 800}, locale="en-US")
+                page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
+                page.evaluate("window.analyzeUpdate.ready")
+                page.evaluate("window.i18n.setLang('en')")
+                page.evaluate("({data, compare}) => { clearResults(); if (compare) renderCompare(data); else renderSingle(data); }",
+                              {"data": data, "compare": kind == "compare"})
+                page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+                texts = page.evaluate("""data => {
+                    const context = CanvasRenderingContext2D.prototype, fillText = context.fillText, texts = [];
+                    context.fillText = function (text, x, y) {
+                        const width = this.measureText(text).width;
+                        const left = x - ({center: width / 2, right: width}[this.textAlign] || 0);
+                        texts.push({text, left, right: left + width, font: this.font, align: this.textAlign});
+                        return fillText.apply(this, arguments);
+                    };
+                    try { captureImage(data); } finally { context.fillText = fillText; }
+                    return texts;
+                }""", data)
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    # The content of the PNG is 1052 of its 1100 CSS px wide.
+    assert all(text["left"] >= 23.99 and text["right"] <= 1076.01 for text in texts), texts
+    title = next(text for text in texts if text["font"].startswith("bold 18px"))
+    version = next(text for text in texts if text["text"] == "analyze-spectrum v10.20.30")
+    assert title["right"] + 11.99 <= version["left"], (title, version)
+    # A single result has its name in the title, a comparison the names it compares above each EQ table.
+    if kind == "single":
+        whole, drawn = name, title["text"]
+    else:
+        whole, drawn = data["transfer_functions"][0]["label"], next(text["text"] for text in texts if text["align"] == "left")
+    if name == "Song":
+        assert drawn == whole
+    else:
+        assert drawn.endswith("...") and len(drawn) > 20 and whole.startswith(drawn[:-3]), drawn
 
 
 @pytest.mark.skipif(not _HAS_PLAYWRIGHT, reason="playwright not installed")

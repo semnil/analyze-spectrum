@@ -395,7 +395,8 @@ function _maybeInvalidateResults() {
 }
 
 function safeName(label) {
-  return (label || "untitled").replace(/[\x00-\x1f\\/:*?"<>|]/g, "_").slice(0, 80);
+  // The cut leaves no half of a character that is two UTF-16 code units, such as an emoji.
+  return (label || "untitled").replace(/[\x00-\x1f\\/:*?"<>|]/g, "_").slice(0, 80).replace(/[\uD800-\uDBFF]$/, "");
 }
 
 // The part of a saved file's name that tells results apart.
@@ -1550,19 +1551,21 @@ function captureImage(data) {
   let y = PAD;
 
   const title = data.label || (data.tracks ? window.i18n.t("result.comparison") : window.i18n.t("result.analysis"));
-  ctx.fillStyle = dark ? "#64b5f6" : "#1565C0";
-  ctx.font = "bold 18px " + CHART_FONT_FAMILY;
-  ctx.textAlign = "center";
-  ctx.fillText(title, W / 2, y + 18);
-
   // App version in top-right
   var ver = (data.meta && data.meta.version) || "";
+  var verW = 0;
   if (ver) {
     ctx.fillStyle = dark ? "#555" : "#bbb";
     ctx.font = "11px " + CHART_FONT_FAMILY;
     ctx.textAlign = "right";
     ctx.fillText("analyze-spectrum v" + ver, W - PAD, y + 14);
+    verW = ctx.measureText("analyze-spectrum v" + ver).width + 12;
   }
+  // The title is centered, so it leaves the width of the version free on both sides.
+  ctx.fillStyle = dark ? "#64b5f6" : "#1565C0";
+  ctx.font = "bold 18px " + CHART_FONT_FAMILY;
+  ctx.textAlign = "center";
+  ctx.fillText(_truncText(ctx, title, W - (PAD + verW) * 2), W / 2, y + 18);
   y += 32;
 
   // Summary tables
@@ -1594,7 +1597,7 @@ function captureImage(data) {
         ctx.font = "bold 13px " + CHART_FONT_FAMILY;
         ctx.textAlign = "left";
         ctx.textBaseline = "alphabetic";
-        ctx.fillText(spec.caption, PAD, y + 16);
+        ctx.fillText(_truncText(ctx, spec.caption, W - PAD * 2), PAD, y + 16);
         y += EQ_CAPTION_H;
         if (spec.header) y = _drawTable(ctx, PAD, y, W - PAD * 2, spec.header, spec.rows, dark);
         ctx.fillStyle = dark ? "#aaa" : "#707070";
