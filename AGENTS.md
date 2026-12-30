@@ -15,7 +15,7 @@ graph LR
     A["pywebview<br>(WebView2 / WebKit)"] -->|"HTTP<br>127.0.0.1:random"| B["Local HTTP server<br>(gui.py)"]
     B -->|"NDJSON stream"| C["Analysis pipeline"]
     C --> D["yt_dlp.YoutubeDL API / local file"]
-    D --> E["ffmpeg f32le 48kHz,<br>then mono + stereo arrays"]
+    D --> E["ffmpeg f32le 48kHz,<br>then mono + all-channel arrays"]
     E --> F["scipy.signal.welch<br>(spectral analysis)"]
     F --> G["JSON response<br>{summary, spectrum, bands}"]
     G --> A
@@ -26,7 +26,7 @@ graph LR
 The steps of the pipeline and their formulas, the reference standards and the value and rationale of each parameter are in `docs/architecture.md`: sections "Analysis pipeline", "PCM conversion (mono downmix)", "Analysis parameters" and "Reference standards". Read them before changing a step, a metric or a constant in `src/analyze_spectrum/analysis.py` or `src/analyze_spectrum/pcm.py`.
 
 - The mono PCM is mixed in `pcm.py` from the source's channels (stereo `0.5*L + 0.5*R`, 3 or more channels the mean), never by letting ffmpeg downmix with `-ac 1` (its coefficients add +3 dB to a correlated stereo signal)
-- True Peak is measured on the stereo PCM, for each channel separately (ITU-R BS.1770)
+- True Peak is measured on the PCM of all the source's channels, for each channel separately, and the highest one is the result (ITU-R BS.1770)
 
 ## Directory layout
 

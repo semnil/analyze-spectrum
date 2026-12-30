@@ -28,7 +28,7 @@ graph LR
     A -->|"HTTP<br>127.0.0.1:random"| B
     B -->|"NDJSON stream"| C
     C -->|"yt_dlp API / local file"| D
-    D -->|"ffmpeg f32le 48kHz, then mono + stereo arrays"| E
+    D -->|"ffmpeg f32le 48kHz, then mono + all-channel arrays"| E
     E -->|"JSON result"| B
     B -->|"NDJSON event"| A
 ```
@@ -117,7 +117,7 @@ graph LR
     src --> src_cli["cli.py<br>argparse and the CLI flow"]
     src --> src_gui["gui.py<br>pywebview and the local HTTP server"]
     src --> src_dl["download.py<br>yt_dlp.YoutubeDL API, getting the duration with ffprobe"]
-    src --> src_pcm["pcm.py<br>ffmpeg f32le, then mono + stereo arrays"]
+    src --> src_pcm["pcm.py<br>ffmpeg f32le, then mono + all-channel arrays"]
     src --> src_upd["update.py<br>UPDATE_CONFIG, which represents this app in auto-update (public key, mutex name)"]
     root --> fe["frontend/"]
     fe --> fe_idx["index.html"]
@@ -237,7 +237,8 @@ The analysis pipeline:
 
 ffmpeg's own downmix (`-ac 1`) is not used: its coefficients `sqrt(2)/2 * L + sqrt(2)/2 * R`
 add +3 dB of gain to a correlated stereo signal.
-True Peak is measured on the stereo PCM for each channel separately, following ITU-R BS.1770.
+True Peak is measured on the PCM of all the source's channels, for each channel separately, and the
+highest one is the result, following ITU-R BS.1770.
 
 ### Analysis parameters
 
@@ -245,7 +246,7 @@ True Peak is measured on the stereo PCM for each channel separately, following I
 |-----------|-------|-----------|
 | Sample rate | 48000 Hz | The standard in audio production |
 | Mono downmix | `0.5*L + 0.5*R`; the mean of all channels for 3 or more | Preserves the per-channel level (ffmpeg's default `sqrt(2)/2` is not used) |
-| True Peak | Stereo, per channel | Compliant with ITU-R BS.1770 |
+| True Peak | Every channel separately; the highest one is the result | Compliant with ITU-R BS.1770 |
 | PCM format | float32 | numpy handles it as is, and there is no quantization |
 | Welch nperseg | 4096 | Window length about 85ms, frequency resolution 11.7 Hz |
 | Welch overlap | 50% (2048) | The standard for Welch's method |

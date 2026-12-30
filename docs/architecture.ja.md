@@ -28,7 +28,7 @@ graph LR
     A -->|"HTTP<br>127.0.0.1:random"| B
     B -->|"NDJSON ストリーム"| C
     C -->|"yt_dlp API / ローカルファイル"| D
-    D -->|"ffmpeg の f32le 48kHz、続けて mono + stereo の配列"| E
+    D -->|"ffmpeg の f32le 48kHz、続けて mono + 全チャンネルの配列"| E
     E -->|"JSON の結果"| B
     B -->|"NDJSON イベント"| A
 ```
@@ -117,7 +117,7 @@ graph LR
     src --> src_cli["cli.py<br>argparse と CLI の流れ"]
     src --> src_gui["gui.py<br>pywebview とローカル HTTP サーバー"]
     src --> src_dl["download.py<br>yt_dlp.YoutubeDL API、ffprobe での長さの取得"]
-    src --> src_pcm["pcm.py<br>ffmpeg の f32le、続けて mono + stereo の配列"]
+    src --> src_pcm["pcm.py<br>ffmpeg の f32le、続けて mono + 全チャンネルの配列"]
     src --> src_upd["update.py<br>自動更新でこのアプリを表す UPDATE_CONFIG (公開鍵、mutex の名前)"]
     root --> fe["frontend/"]
     fe --> fe_idx["index.html"]
@@ -237,7 +237,7 @@ flowchart TD
 
 ffmpeg 自身のダウンミックス (`-ac 1`) は使わない。係数の `sqrt(2)/2 * L + sqrt(2)/2 * R` が、
 相関のあるステレオ信号に +3 dB のゲインを足す。
-True Peak は ITU-R BS.1770 に従い、ステレオの PCM でチャンネルごとに別々に測る。
+True Peak は ITU-R BS.1770 に従い、音源の全チャンネルの PCM でチャンネルごとに別々に測り、いちばん高い値を結果にする。
 
 ### 解析パラメーター
 
@@ -245,7 +245,7 @@ True Peak は ITU-R BS.1770 に従い、ステレオの PCM でチャンネル�
 |-----------|-------|-----------|
 | サンプルレート | 48000 Hz | 音声制作の標準 |
 | モノラルへのダウンミックス | `0.5*L + 0.5*R`。3 チャンネル以上は全チャンネルの平均 | チャンネルごとのレベルを保つ (ffmpeg の既定の `sqrt(2)/2` は使わない) |
-| True Peak | ステレオ、チャンネルごと | ITU-R BS.1770 に準拠 |
+| True Peak | 全チャンネルを別々に測り、いちばん高い値を結果にする | ITU-R BS.1770 に準拠 |
 | PCM の形式 | float32 | numpy がそのまま扱え、量子化が無い |
 | Welch の nperseg | 4096 | 窓の長さ約 85ms、周波数分解能 11.7 Hz |
 | Welch の overlap | 50% (2048) | Welch 法の標準 |
