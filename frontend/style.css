@@ -290,9 +290,12 @@ h1 {
   .chart-pair { flex-direction: column; }
 }
 
+/* Too narrow for the h1 and the toolbar side by side, in a wide font too: the h1 goes below. */
+@media (max-width: 760px) {
+  header { padding-top: 52px; }
+  h1 { padding: 0; }
+}
+
 @media (max-width: 480px) {
-  h1 {
-    font-size: 1.2rem;
-    padding: 0 120px 0 8px;
-  }
+  h1 { font-size: 1.2rem; }
 }

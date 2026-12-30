@@ -53,6 +53,19 @@ function _applyTheme() {
   _applyThemeMode(_themeMode);
 }
 
+// The result as the page and the saved image show it: the data itself or, while titles are hidden, a copy in which
+// "Track n" stands for each title and no source is named.
+function _shownData(data) {
+  if (!_titlesHidden()) return data;
+  if (!data.tracks) return { ...data, label: "", meta: { ...data.meta, source: undefined } };
+  const names = data.tracks.map((_, i) => _hiddenTrackName(i + 1));
+  return {
+    ...data,
+    tracks: data.tracks.map((t, i) => ({ ...t, label: names[i] })),
+    transfer_functions: (data.transfer_functions || []).map(tf => ({ ...tf, label: names[tf.track_index] + " \u2212 " + names[0] })),
+  };
+}
+
 function setThemeMode(mode) {
   _themeMode = mode;
   var wasDark = isDark();
@@ -62,8 +75,9 @@ function setThemeMode(mode) {
   _saveSetting("theme", mode);
 }
 
-// Keeps the theme or the language in the app's settings file.  When the save
-// fails, the choice stays in effect until the app quits and the cause is shown.
+// Keeps the theme, the language or the titles mode in the app's settings file.
+// When the save fails, the choice stays in effect until the app quits and the
+// cause is shown.
 function _saveSetting(name, value) {
   window.analyzeSettings.save(name, value).catch(function (err) {
     showError(window.i18n.t("err.setting_save_failed") + err.message);
@@ -160,8 +174,15 @@ if (document.getElementById("lang-toggle")) {
 }
 _applyDropText();
 
+_addTitlesToggle(function (mode) {
+  updateCompareUI();
+  _reRenderCharts();
+  _saveSetting("titles", mode);
+});
+
 window.i18n.onChange(function () {
   _applyLangButton();
+  _applyTitlesMode();
   _applyTheme();
   _applyDropText();
   if (submitBtn) _applySubmitButton();
@@ -375,6 +396,11 @@ function _maybeInvalidateResults() {
 
 function safeName(label) {
   return (label || "untitled").replace(/[\x00-\x1f\\/:*?"<>|]/g, "_").slice(0, 80);
+}
+
+// The part of a saved file's name that tells results apart.
+function _fileLabel(data, label) {
+  return _titlesHidden() ? _hiddenFileName(data.meta && data.meta.analyzed_at) : safeName(label);
 }
 
 function _tryAddTrack(src) {
@@ -666,7 +692,7 @@ browseBtn.addEventListener("click", async () => {
     }
     const result = await resp.json();
     if (result.selected) {
-      urlInput.value = result.path;
+      _fillUrlInput(result.path);
       urlInput.focus();
     }
   } catch (err) {
@@ -753,7 +779,7 @@ loadBtn.addEventListener("click", async () => {
       }
       var accepted = await _confirmModal(
         window.i18n.t("modal.outdated_prompt"),
-        src
+        _titlesHidden() ? "" : src
       );
       if (accepted) {
         // Outdated data is not cached server-side — queue the source so the
@@ -788,7 +814,7 @@ loadBtn.addEventListener("click", async () => {
     var initiallyEmpty = compareSources.length === 0 && !urlInput.value.trim();
     if (initiallyEmpty) {
       clearResults();
-      if (src) urlInput.value = src;
+      if (src) _fillUrlInput(src);
       lastSource = null;
       lastDuration = null;
       statusEl.textContent = "";
@@ -866,7 +892,9 @@ async function readNdjsonStream(resp, resultType, signal) {
         var event;
         try { event = JSON.parse(line); } catch (_) { continue; }
 
-        if (event.type === "progress") {
+        if (event.type === "progress" && event.name) {
+          _setNamedStatus(statusEl, event.message, event.name);
+        } else if (event.type === "progress") {
           statusEl.textContent = event.message;
         } else if (event.type === resultType) {
           result = event.data;
@@ -932,17 +960,18 @@ function renderSingle(data) {
   resultsEl.className = "visible";
   chartCanvasRefs = [];
 
-  const titleRow = _createTitleRow(data.label || window.i18n.t("result.analysis"));
+  const shown = _shownData(data);
+  const titleRow = _createTitleRow(shown.label || window.i18n.t("result.analysis"));
   appendSaveButtons(titleRow, data);
   resultsEl.appendChild(titleRow);
 
-  renderMeta(data.meta);
-  renderSingleSummary(data);
+  renderMeta(shown.meta);
+  renderSingleSummary(shown);
 
-  _addSpectrumChart("PSD Spectrum", [data]);
-  _addCanvasChart("1/3 Octave Band Analysis", "300px", renderOctave, [data]);
-  _addCanvasChart("Low-End Detail", "280px", renderLowEnd, [data]);
-  _addCanvasChart("Mid-High Detail", "280px", renderMidHigh, [data]);
+  _addSpectrumChart("PSD Spectrum", [shown]);
+  _addCanvasChart("1/3 Octave Band Analysis", "300px", renderOctave, [shown]);
+  _addCanvasChart("Low-End Detail", "280px", renderLowEnd, [shown]);
+  _addCanvasChart("Mid-High Detail", "280px", renderMidHigh, [shown]);
 
   _setDisplayedSources([data.meta && data.meta.source]);
   _fitCharts();
@@ -966,20 +995,21 @@ function renderCompare(data) {
 
   resultsEl.appendChild(titleRow);
 
-  renderMeta(data.meta);
-  renderCompareSummary(data.tracks);
-  renderLegend(data.tracks);
+  const shown = _shownData(data);
+  renderMeta(shown.meta);
+  renderCompareSummary(shown.tracks);
+  renderLegend(shown.tracks);
 
-  _addSpectrumChart("PSD Spectrum", data.tracks);
-  _addCanvasChart("1/3 Octave Band Analysis", "300px", renderOctave, data.tracks);
+  _addSpectrumChart("PSD Spectrum", shown.tracks);
+  _addCanvasChart("1/3 Octave Band Analysis", "300px", renderOctave, shown.tracks);
 
-  if (data.transfer_functions && data.transfer_functions.length > 0) {
-    _addCanvasChart("Transfer Function", "280px", renderTransfer, data.transfer_functions);
-    renderEqTables(data.transfer_functions);
+  if (shown.transfer_functions && shown.transfer_functions.length > 0) {
+    _addCanvasChart("Transfer Function", "280px", renderTransfer, shown.transfer_functions);
+    renderEqTables(shown.transfer_functions);
   }
 
-  _addCanvasChart("Low-End Detail", "280px", renderLowEnd, data.tracks);
-  _addCanvasChart("Mid-High Detail", "280px", renderMidHigh, data.tracks);
+  _addCanvasChart("Low-End Detail", "280px", renderLowEnd, shown.tracks);
+  _addCanvasChart("Mid-High Detail", "280px", renderMidHigh, shown.tracks);
 
   _setDisplayedSources(data.tracks.map(function(t) {
     return t.meta && t.meta.source;
@@ -1254,7 +1284,7 @@ function fmtSign(val, decimals) {
 // began: `nodeAtStart` is the first node of the line at that moment.
 function _showSaveOutcome(result, nodeAtStart) {
   if (result.saved) {
-    statusEl.textContent = window.i18n.t("status.saved") + result.path;
+    _setNamedStatus(statusEl, window.i18n.t("status.saved"), result.path);
     _setStatusNormal();
   } else if (result.error) {
     showError(window.i18n.t("err.save_failed") + result.error);
@@ -1266,8 +1296,7 @@ function _showSaveOutcome(result, nodeAtStart) {
 
 async function saveResult(data) {
   if (_updateLocked) return;
-  const label = data.label || "spectrum";
-  const filename = `spectrum_${safeName(label)}.json`;
+  const filename = `spectrum_${_fileLabel(data, data.label || "spectrum")}.json`;
   const nodeAtStart = statusEl.firstChild;
   try {
     const body = { data, filename };
@@ -1575,10 +1604,9 @@ function captureImage(data) {
 
 async function saveImage(data) {
   if (_updateLocked) return;
-  const label = data.label || data.tracks?.[0]?.label || "eq";
-  const filename = `spectrum_${safeName(label)}.png`;
+  const filename = `spectrum_${_fileLabel(data, data.label || data.tracks?.[0]?.label || "eq")}.png`;
   try {
-    const dataUrl = captureImage(data);
+    const dataUrl = captureImage(_shownData(data));
     if (!dataUrl) return;
     statusEl.textContent = window.i18n.t("status.generating_image");
     _setStatusNormal();
@@ -1647,7 +1675,7 @@ async function _uploadDropped(files) {
       showError(window.i18n.t("err.file_too_large"));
       continue;
     }
-    statusEl.textContent = window.i18n.t("status.uploading") + file.name;
+    _setNamedStatus(statusEl, window.i18n.t("status.uploading"), file.name);
     _setStatusNormal();
     try {
       const resp = await fetch(window.location.origin + "/upload", {
@@ -1671,11 +1699,11 @@ async function _uploadDropped(files) {
           break;
         }
         if (files.length === 1 && !urlInput.value.trim()) {
-          urlInput.value = result.path;
+          _fillUrlInput(result.path);
           urlInput.focus();
         } else if (files.length === 1) {
           _tryAddTrack(urlInput.value.trim());
-          urlInput.value = result.path;
+          _fillUrlInput(result.path);
           updateCompareUI();
           _maybeInvalidateResults();
           urlInput.focus();
@@ -1684,7 +1712,7 @@ async function _uploadDropped(files) {
           updateCompareUI();
           _maybeInvalidateResults();
         }
-        statusEl.textContent = window.i18n.t("status.file_loaded") + file.name;
+        _setNamedStatus(statusEl, window.i18n.t("status.file_loaded"), file.name);
       } else if (result.error) {
         showError(result.error);
         continue;

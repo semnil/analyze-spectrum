@@ -826,3 +826,176 @@ def test_a_redraw_after_a_resize_goes_back_to_the_kept_position_without_a_scroll
     page.evaluate("dispatchEvent(new Event('resize'))")
     page.wait_for_function("!document.querySelector('#results .chart-title[data-before]')")
     assert page.evaluate("window.scrollY") == 150
+
+
+_NAMES_ON_THE_PAGE_JS = """(names) => {
+  const shown = [document.body.innerText].concat(Array.from(document.querySelectorAll("body *")).flatMap(
+    (el) => ["title", "aria-label", "href"].map((name) => el.getAttribute(name) || ""))).join("\\n");
+  return names.filter((name) => shown.includes(name));
+}"""
+_KEEP_DRAWN_TEXT_JS = """() => {
+  window.drawn = [];
+  const fillText = CanvasRenderingContext2D.prototype.fillText;
+  CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+    window.drawn.push(String(text));
+    return fillText.call(this, text, ...rest);
+  };
+}"""
+_DRAWN_NAMES_JS = """(names) => {
+  const drawn = window.drawn.join("\\n");
+  window.drawn = [];
+  return names.filter((name) => drawn.includes(name));
+}"""
+_FIELD_COVER_JS = "getComputedStyle(document.getElementById('url-input')).webkitTextSecurity"
+_H1_UNDER_THE_TOOLBAR_JS = """() => {
+  const range = document.createRange();
+  range.selectNodeContents(document.querySelector("h1"));
+  const bar = document.querySelector(".toolbar").getBoundingClientRect();
+  return Array.from(range.getClientRects()).some(
+    (text) => text.right > bar.left && text.left < bar.right && text.bottom > bar.top && text.top < bar.bottom);
+}"""
+_SECRET_URL = "https://example.com/secret"
+
+
+@pytest.mark.parametrize("result", ["single", "compare"])
+def test_hidden_titles_leave_no_source_on_the_page_or_in_the_image(page, tracks, result):
+    """With the titles hidden, neither the page nor the saved image names a source; the result keeps its names, and
+    showing the titles again brings them back."""
+    if result == "single":
+        names = ["First", _SECRET_URL]
+        data, show = {**tracks[0].to_dict(), "meta": {"source": _SECRET_URL}}, "data => renderSingle(data)"
+    else:
+        names, show = ["First", "Second"], "data => renderCompare(data)"
+        data = {**compare_tracks(tracks).to_dict(), "meta": {"sources": [_SECRET_URL, "/music/second.wav"]}}
+    page.route("**/save-image", lambda route: route.fulfill(json={"saved": False}))
+    page.evaluate(_KEEP_DRAWN_TEXT_JS)
+    page.evaluate("sources => {compareSources = sources; updateCompareUI();}", [_SECRET_URL])
+    page.evaluate(show, json_safe(data))
+    before = page.evaluate("JSON.stringify(lastData)")
+    page.evaluate("saveImage(lastData)")
+    assert page.evaluate(_NAMES_ON_THE_PAGE_JS, names) == names
+    assert page.evaluate(_DRAWN_NAMES_JS, names) == [name for name in names if "://" not in name]
+    page.click("#titles-toggle")
+    page.evaluate("saveImage(lastData)")
+    assert page.evaluate(_NAMES_ON_THE_PAGE_JS, [*names, _SECRET_URL]) == []
+    assert page.evaluate(_DRAWN_NAMES_JS, names) == []
+    expect(page.locator(".track-label")).to_have_text("Track 1")
+    expect(page.locator("#results .result-title")).to_have_text("Analysis Result" if result == "single" else "Comparison Result")
+    assert page.evaluate("JSON.stringify(lastData)") == before
+    page.click("#titles-toggle")
+    assert page.evaluate(_NAMES_ON_THE_PAGE_JS, names) == names
+
+
+def test_hidden_titles_number_a_transfer_function_by_its_track(page):
+    """The server skips a track with no spectrum, so the transfer functions are fewer than the tracks."""
+    labels = page.evaluate("""() => {
+        document.getElementById("titles-toggle").click();
+        const track = (label, freqs) => ({label, spectrum: {freqs}});
+        return _shownData({tracks: [track("a", [1]), track("b", []), track("c", [1])],
+                           transfer_functions: [{label: "c \u2212 a", track_index: 2}]}).transfer_functions.map((tf) => tf.label);
+    }""")
+    assert labels == ["Track 3 \u2212 Track 1"]
+
+
+@pytest.mark.parametrize("analyzed_at, stem", [("2026-12-30T05:12:03+00:00", "20261230-141203"), (None, "result")])
+def test_hidden_titles_name_the_saved_files_by_the_time_of_the_analysis(page, tracks, analyzed_at, stem):
+    sent = {}
+
+    def save(route):
+        sent[route.request.url.rsplit("/", 1)[1]] = route.request.post_data_json
+        route.fulfill(json={"saved": True, "path": "/saved/First.json"})
+
+    page.route("**/save", save)
+    page.route("**/save-image", save)
+    page.context.new_cdp_session(page).send("Emulation.setTimezoneOverride", {"timezoneId": "Asia/Tokyo"})
+    data = json_safe({**tracks[0].to_dict(), "meta": {"source": _SECRET_URL, "analyzed_at": analyzed_at}})
+    page.click("#titles-toggle")
+    page.evaluate("data => renderSingle(data)", data)
+    page.evaluate("async () => { await saveResult(lastData); await saveImage(lastData); }")
+    assert sent["save"]["filename"] == f"spectrum_{stem}.json"
+    assert sent["save-image"]["filename"] == f"spectrum_{stem}.png"
+    assert sent["save"]["data"] == data
+    assert page.evaluate("document.getElementById('status').innerText") == "Saved"
+    page.click("#titles-toggle")
+    assert page.evaluate("document.getElementById('status').innerText") == "Saved: /saved/First.json"
+
+
+def test_hidden_titles_leave_the_name_out_of_the_running_status(page):
+    page.evaluate("""() => {
+        const stream = new ReadableStream({start(controller) { window.stream = controller; }});
+        window.reading = readNdjsonStream(new Response(stream), "result", null);
+    }""")
+    send = "event => stream.enqueue(new TextEncoder().encode(JSON.stringify(event) + '\\n'))"
+    page.evaluate(send, {"type": "progress", "message": "[1/2] Loading", "name": _SECRET_URL})
+    expect(page.locator("#status")).to_have_text("[1/2] Loading: " + _SECRET_URL)
+    page.click("#titles-toggle")
+    assert page.evaluate("document.getElementById('status').innerText") == "[1/2] Loading"
+    page.evaluate(send, {"type": "result", "data": {}})
+    page.evaluate("() => { stream.close(); return reading.then(() => 0); }")
+
+
+@pytest.mark.parametrize("hidden", [False, True])
+def test_the_prompt_for_an_old_json_names_its_source_only_while_titles_are_shown(page, tracks, hidden):
+    page.route("**/load", lambda route: route.fulfill(json={
+        "loaded": True, "type": "single", "data": tracks[0].to_dict(), "schema_outdated": True,
+        "source": _SECRET_URL, "source_available": True}))
+    if hidden:
+        page.click("#titles-toggle")
+    page.click("#load-btn")
+    expect(page.locator(".modal-message")).to_be_visible()
+    assert page.evaluate(_NAMES_ON_THE_PAGE_JS, [_SECRET_URL]) == ([] if hidden else [_SECRET_URL])
+    page.click(".modal-cancel")
+
+
+@pytest.mark.parametrize("how", ["browse", "load", "drop"])
+def test_hidden_titles_cover_the_url_field_until_it_is_clicked_or_typed_in(page, tracks, how):
+    """A source the page puts in the field stays covered although the page focuses the field."""
+    path = "/music/secret.wav"
+    page.route("**/browse", lambda route: route.fulfill(json={"selected": True, "path": path}))
+    page.route("**/upload", lambda route: route.fulfill(json={"uploaded": True, "path": path}))
+    page.route("**/load", lambda route: route.fulfill(json={
+        "loaded": True, "type": "single", "data": {**tracks[0].to_dict(), "meta": {"source": path}}}))
+    page.click("#titles-toggle")
+    field = page.locator("#url-input")
+    field.click()
+    page.keyboard.type("x")
+    assert page.evaluate(_FIELD_COVER_JS) == "none"
+    page.keyboard.press("Backspace")
+    if how == "drop":
+        _drop(page, ["secret.wav"])
+    else:
+        page.click(f"#{how}-btn")
+    expect(field).to_have_value(path)
+    assert page.evaluate(_FIELD_COVER_JS) == "disc"
+    field.press("x")
+    assert page.evaluate(_FIELD_COVER_JS) == "none"
+    field.blur()
+    assert page.evaluate(_FIELD_COVER_JS) == "disc"
+    field.click()
+    assert page.evaluate(_FIELD_COVER_JS) == "none"
+    field.blur()
+    assert page.evaluate(_FIELD_COVER_JS) == "disc"
+    page.click("#titles-toggle")
+    assert page.evaluate(_FIELD_COVER_JS) == "none"
+
+
+def test_the_titles_mode_carries_over_to_a_new_page(page):
+    button = page.locator("#titles-toggle")
+    expect(button).to_have_attribute("aria-label", "Titles: shown. Click to hide.")
+    with page.expect_response("**/settings"):
+        button.click()
+    assert json.loads(_gui_module()._settings.path.read_text(encoding="utf-8"))["titles"] == "hide"
+    page.reload()
+    assert page.evaluate("document.documentElement.getAttribute('data-titles')") == "hide"
+    expect(button).to_have_attribute("aria-label", "Titles: hidden. Click to show.")
+    page.click("#lang-toggle")
+    expect(button).to_have_attribute("aria-label", "タイトル: 非表示。クリックで表示。")
+
+
+def test_the_h1_stays_clear_of_the_toolbar(page):
+    under = []
+    for width in range(360, 1241, 20):
+        page.set_viewport_size({"width": width, "height": 700})
+        if page.evaluate(_H1_UNDER_THE_TOOLBAR_JS):
+            under.append(width)
+    assert under == []
