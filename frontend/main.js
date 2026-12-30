@@ -395,7 +395,8 @@ function _maybeInvalidateResults() {
 }
 
 function safeName(label) {
-  return (label || "untitled").replace(/[\x00-\x1f\\/:*?"<>|]/g, "_").slice(0, 80);
+  // The cut leaves no half of a character that is two UTF-16 code units, such as an emoji.
+  return (label || "untitled").replace(/[\x00-\x1f\\/:*?"<>|]/g, "_").slice(0, 80).replace(/[\uD800-\uDBFF]$/, "");
 }
 
 // The part of a saved file's name that tells results apart.

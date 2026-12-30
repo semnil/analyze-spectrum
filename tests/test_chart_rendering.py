@@ -336,10 +336,13 @@ def test_truncated_text_keeps_whole_characters(monkeypatch):
                     const full = ctx.measureText(text).width;
                     const rows = [];
                     for (let maxW = 20; maxW < full; maxW += 3) rows.push(_truncText(ctx, text, maxW));
-                    return {rows, lone: rows.filter(row => /[\uD800-\uDBFF]\.\.\.$/.test(row)).length};
+                    const names = [0, 1].map(n => safeName('x'.repeat(n) + '\u{1F3B5}'.repeat(60)));
+                    return {rows, lone: rows.filter(row => /[\uD800-\uDBFF]\.\.\.$/.test(row)).length, names};
                 }""")
                 assert results["rows"]
                 assert results["lone"] == 0
+                # The label in a saved file's name: at most 80 UTF-16 code units, two of them an emoji.
+                assert results["names"] == ["\U0001F3B5" * 40, "x" + "\U0001F3B5" * 39]
             finally:
                 browser.close()
     finally:
