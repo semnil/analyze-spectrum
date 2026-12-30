@@ -59,7 +59,8 @@ def _post(base_url, path, body=None):
 
     parsed = urlsplit(base_url)
     data = json.dumps(body or {}).encode()
-    conn = HTTPConnection(parsed.hostname, parsed.port, timeout=30)
+    # /compare is silent while it fits the EQ filters, which passes 30 seconds on a busy machine.
+    conn = HTTPConnection(parsed.hostname, parsed.port, timeout=300)
     try:
         conn.request(
             "POST",
