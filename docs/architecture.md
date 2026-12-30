@@ -117,7 +117,7 @@ graph LR
     src --> src_cli["cli.py<br>argparse and the CLI flow"]
     src --> src_gui["gui.py<br>pywebview and the local HTTP server"]
     src --> src_dl["download.py<br>yt_dlp.YoutubeDL API, getting the duration with ffprobe"]
-    src --> src_pcm["pcm.py<br>PCM conversion with ffmpeg (mono + stereo)"]
+    src --> src_pcm["pcm.py<br>ffmpeg f32le, then mono + stereo arrays"]
     src --> src_upd["update.py<br>UPDATE_CONFIG, which represents this app in auto-update (public key, mutex name)"]
     root --> fe["frontend/"]
     fe --> fe_idx["index.html"]
@@ -211,7 +211,7 @@ flowchart TD
 
 The analysis pipeline:
 
-1. **PCM extraction**: mono (`pan=mono|c0=0.5*c0+0.5*c1`, level-preserving) + stereo (for True Peak)
+1. **PCM extraction**: ffmpeg writes every channel of the source (for True Peak), and `extract_audio()` mixes the mono PCM from them, level-preserving ([PCM conversion (mono downmix)](#pcm-conversion-mono-downmix))
 2. **Welch PSD**: `scipy.signal.welch(data, fs=48000, nperseg=4096, noverlap=2048)`
 3. **1/3-octave band analysis**: 25Hz-10kHz (27 bands); a band with no FFT bin (40Hz with these parameters) is estimated by PSD interpolation
 4. **Band energy**: Sub (20-80Hz), Low (80-200Hz), Low-Mid (200-500Hz), Mid (500-2kHz), Presence (2-5kHz), Air (5-10kHz)
@@ -228,9 +228,15 @@ The analysis pipeline:
 
 ### PCM conversion (mono downmix)
 
-ffmpeg's default `-ac 1` uses the coefficients `sqrt(2)/2 * L + sqrt(2)/2 * R`,
-which adds +3 dB of gain to a correlated stereo signal. This tool uses
-`pan=mono|c0=0.5*c0+0.5*c1` to preserve the per-channel level.
+`extract_audio()` in `src/analyze_spectrum/pcm.py` has ffmpeg write every channel of the source
+(`-ac <channels>`, with the count `probe_info()` reads) and mixes the mono PCM from them in numpy:
+
+- 1 channel: used as it is
+- 2 channels: `0.5*L + 0.5*R`, which preserves the per-channel level
+- 3 or more channels: the mean of all channels, so that none of them (LFE, center, surrounds) is dropped
+
+ffmpeg's own downmix (`-ac 1`) is not used: its coefficients `sqrt(2)/2 * L + sqrt(2)/2 * R`
+add +3 dB of gain to a correlated stereo signal.
 True Peak is measured on the stereo PCM for each channel separately, following ITU-R BS.1770.
 
 ### Analysis parameters
@@ -238,7 +244,7 @@ True Peak is measured on the stereo PCM for each channel separately, following I
 | Parameter | Value | Rationale |
 |-----------|-------|-----------|
 | Sample rate | 48000 Hz | The standard in audio production |
-| Mono downmix | `0.5*L + 0.5*R` | Preserves the per-channel level (ffmpeg's default `sqrt(2)/2` is not used) |
+| Mono downmix | `0.5*L + 0.5*R`; the mean of all channels for 3 or more | Preserves the per-channel level (ffmpeg's default `sqrt(2)/2` is not used) |
 | True Peak | Stereo, per channel | Compliant with ITU-R BS.1770 |
 | PCM format | float32 | numpy handles it as is, and there is no quantization |
 | Welch nperseg | 4096 | Window length about 85ms, frequency resolution 11.7 Hz |
@@ -711,6 +717,9 @@ sequenceDiagram
     HTML->>CSS: resolve the CSS custom properties
 ```
 
+- The `<head>` of `frontend/index.html` loads `common/settings.js`, `common/i18n.js`, `i18n.js` and `common/boot.js`, in this order, before the CSS. `boot.js` resolves the theme from `window.analyzeSettings.theme` into `data-theme`, and sets `lang` to the language `i18n.js` decided
+- On macOS pywebview attaches the WKWebView to the window after the first load finishes, and the WKWebView draws white until its first paint. `show_window_color_until_paint()`, which `gui.py` calls right after `webview.create_window()`, turns off the WKWebView's background, so the window's `background_color` shows until the page is drawn (the mechanism is in the "Theme and language settings" section of `vendor/py-analyze-common/AGENTS.md`)
+
 ### Auto-update
 
 How an update runs, what the user sees, what is verified and how each OS applies it are in [py-analyze-common's auto-update document](https://github.com/semnil/py-analyze-common/blob/main/docs/auto-update.md). What this app owns is `UPDATE_CONFIG` in `src/analyze_spectrum/update.py`, the exit handling (`_exit_for_update()`) in `src/analyze_spectrum/gui.py`, and stopping operations during the download (`_setUpdateLock()`) in `frontend/main.js`.
@@ -894,7 +903,7 @@ graph LR
 
 - Build-time assets: uPlot and the macOS ffmpeg / ffprobe are checked against SHA-256 values in the repository (`build_assets/checksums.json`, `build_assets/ffmpeg.json`)
 - The release jobs install Python packages only from the hash-pinned `requirements/*.txt`, and Inno Setup / create-dmg from downloads checked against SHA-256 in `.github/workflows/release.yaml`
-- The frozen build puts `_MEIPASS/bin` at the front of `PATH`
+- The frozen build puts `_MEIPASS/bin` at the front of `PATH` (`main()` in `src/analyze_spectrum/gui.py`)
 - What auto-update fetches is applied only after its Ed25519 signature is verified with the public key built into the app ([Auto-update](#auto-update))
 
 ## Design decisions
@@ -926,6 +935,13 @@ are averaged into the final result. The frequency resolution does not change.
 ### yt-dlp is used through the Python API (no binary is bundled)
 
 `yt_dlp.YoutubeDL` is called directly as a Python library, and the audio is extracted with the `FFmpegExtractAudio` postprocessor. Not bundling the binary fundamentally avoids the Team ID mismatch that occurs when re-signing with codesign for macOS (the Python.framework inside the onefile binary cannot be re-signed and is rejected by the hardened runtime).
+
+### Starting ffmpeg / ffprobe by absolute path
+
+ffmpeg, ffprobe and yt-dlp's deno start by the absolute path that py-analyze-common's `find_executable()` returns. It searches only the absolute entries of PATH, in order; in the frozen app the first of them is the bundled `bin` folder ("Build and distribution" under "Security"). The reason is in the "Programs start by absolute path (find_executable)" section of `vendor/py-analyze-common/AGENTS.md`.
+
+- `extract_audio()` in `src/analyze_spectrum/pcm.py` starts ffmpeg. py-analyze-common's `probe_info()` starts ffprobe, and its `download_audio()` hands the paths of ffmpeg and deno to yt-dlp
+- When the program they run is not on PATH (ffmpeg for `extract_audio()` / `download_audio()`, ffprobe for `probe_info()`), they raise `FileNotFoundError` without starting a process
 
 ### PCM conversion approach
 
@@ -1044,7 +1060,7 @@ With `--js-coverage=PATH`, `tests/js_coverage.py` starts V8's precise coverage o
 
 ### ffmpeg / ffprobe binary test
 
-`tests/test_ffmpeg_binary.py` here reads a 48 kHz 16-bit stereo WAV written with numpy (a different sine wave on left and right) with the ffmpeg / ffprobe on PATH and the app's `extract_audio()` / `probe_info()`, and checks that the returned float32 PCM matches the written samples times 1/32768 (including a cut from the middle), and the channel count and length.
+`tests/test_ffmpeg_binary.py` here reads a 48 kHz 16-bit stereo WAV written with numpy (a different sine wave on left and right) with the ffmpeg / ffprobe on PATH and the app's `extract_audio()` / `probe_info()`, and checks that the returned float32 PCM matches the written samples times 1/32768 (including a cut from the middle), and the channel count and length. With `EXPECT_FFMPEG_DIR` set, that folder goes first on PATH, and the test fails unless `find_executable()`, which the app starts them with, finds both in it.
 
 ## Known limitations
 

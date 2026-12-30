@@ -150,7 +150,7 @@ graph LR
     A["pywebview<br>(WebView2 / WebKit)"] -->|"HTTP<br>127.0.0.1:random"| B["Local HTTP server<br>(src/analyze_spectrum/gui.py)"]
     B -->|"NDJSON stream"| C["Analysis pipeline"]
     C --> D["yt_dlp.YoutubeDL API / local file"]
-    D --> E["PCM with ffmpeg<br>(mono + stereo float32, 48kHz)"]
+    D --> E["ffmpeg f32le 48kHz,<br>then mono + stereo arrays"]
     E --> F["scipy.signal.welch<br>(spectral analysis)"]
     F --> G["JSON result<br>{summary, spectrum, bands}"]
     G --> A
@@ -222,7 +222,7 @@ graph LR
     src --> src_gui["gui.py<br>pywebview + local HTTP server (GUI)"]
     src --> src_dl["download.py<br>yt_dlp.YoutubeDL API, source resolution"]
     src --> src_ana["analysis.py<br>Welch PSD, 1/3 oct, metrics, EQ estimation"]
-    src --> src_pcm["pcm.py<br>PCM conversion with ffmpeg (mono + stereo)"]
+    src --> src_pcm["pcm.py<br>ffmpeg f32le, then mono + stereo arrays"]
     src --> src_upd["update.py<br>auto-update identity (UPDATE_CONFIG: release repository, public key)"]
     root --> fe["frontend/"]
     fe --> fe_idx["index.html"]
