@@ -948,7 +948,7 @@ def test_the_prompt_for_an_old_json_names_its_source_only_while_titles_are_shown
 
 
 @pytest.mark.parametrize("how", ["browse", "load", "drop"])
-def test_hidden_titles_cover_the_url_field_until_it_is_clicked(page, tracks, how):
+def test_hidden_titles_cover_the_url_field_until_it_is_clicked_or_typed_in(page, tracks, how):
     """A source the page puts in the field stays covered although the page focuses the field."""
     path = "/music/secret.wav"
     page.route("**/browse", lambda route: route.fulfill(json={"selected": True, "path": path}))
@@ -966,6 +966,10 @@ def test_hidden_titles_cover_the_url_field_until_it_is_clicked(page, tracks, how
     else:
         page.click(f"#{how}-btn")
     expect(field).to_have_value(path)
+    assert page.evaluate(_FIELD_COVER_JS) == "disc"
+    field.press("x")
+    assert page.evaluate(_FIELD_COVER_JS) == "none"
+    field.blur()
     assert page.evaluate(_FIELD_COVER_JS) == "disc"
     field.click()
     assert page.evaluate(_FIELD_COVER_JS) == "none"

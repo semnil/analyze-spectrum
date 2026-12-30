@@ -119,7 +119,7 @@ To compare, enter the next URL or local file path and press "Compare" (the butto
 
 Dark mode is supported (a 3-way switch Light / Dark / Auto; the default follows the OS setting). The chosen theme and display language (EN / JA) are kept when the app is restarted.
 
-The eye button at the top right hides the titles, the URLs and the file paths of the sources, for a screen or an image that other people see. Compared tracks read "Track 1", "Track 2" and so on, saved files are named by the time of the analysis, and the input field shows dots until you click it. The choice is kept when the app is restarted. A saved JSON still holds the title and the source, and an error message can name the source.
+The eye button at the top right hides the titles, the URLs and the file paths of the sources, for a screen or an image that other people see. Compared tracks read "Track 1", "Track 2" and so on, saved files are named by the time of the analysis, and the input field shows dots until you click it or type in it. The choice is kept when the app is restarted. A saved JSON still holds the title and the source, and an error message can name the source.
 
 ### App updates
 
