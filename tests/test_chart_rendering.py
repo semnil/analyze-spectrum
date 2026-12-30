@@ -517,6 +517,83 @@ def test_png_export_is_as_high_as_what_it_draws(kind, monkeypatch):
         server.server_close()
 
 
+# The tables of the PNG as they are drawn: the column edges of each and the span of each header's text. The band headers
+# get texts as wide as `widths` asks for, so that the page's font does not decide which of them is too wide.
+EXPORT_TABLES_JS = """({data, widths}) => {
+    const context = CanvasRenderingContext2D.prototype;
+    const original = {fillText: context.fillText, moveTo: context.moveTo, strokeRect: context.strokeRect};
+    const translate = window.i18n.t;
+    const measure = document.createElement('canvas').getContext('2d');
+    measure.font = 'bold 13px ' + CHART_FONT_FAMILY;
+    const texts = {};
+    for (const [header, width] of Object.entries(widths)) {
+        texts[header] = '';
+        while (measure.measureText(texts[header]).width < width) texts[header] += 'i';
+    }
+    const drawn = [], moves = [], tables = [];
+    context.fillText = function (text, x, y) {
+        const half = this.measureText(text).width / 2;
+        drawn.push({y, left: x - half, right: x + half});
+        return original.fillText.apply(this, arguments);
+    };
+    context.moveTo = function (x, y) { moves.push({x, y}); return original.moveTo.apply(this, arguments); };
+    context.strokeRect = function (x, y, w, h) { tables.push({x, y, w}); return original.strokeRect.apply(this, arguments); };
+    window.i18n.t = key => texts[key] || translate(key);
+    try {
+        captureImage(data);
+    } finally {
+        Object.assign(context, original);
+        window.i18n.t = translate;
+    }
+    return tables.map(({x, y, w}) => ({
+        edges: [x, ...moves.filter(move => move.y === y).map(move => move.x), x + w],
+        headers: drawn.filter(text => text.y === y + 13).map(({left, right}) => [left, right]),
+    }));
+}"""
+
+
+@pytest.mark.skipif(not _HAS_PLAYWRIGHT, reason="playwright not installed")
+@pytest.mark.parametrize("kind", ["single", "compare"])
+def test_png_table_headers_stay_inside_their_columns(kind, monkeypatch):
+    from playwright.sync_api import sync_playwright
+    from analyze_spectrum import gui
+
+    monkeypatch.setattr(gui._updater, "status", lambda: {"supported": False, "launch_check": False})
+    # "Low (80-200)" fits an equal share of the comparison's table, but not of what "Low-Mid (200-500)" leaves.
+    widths = {"Sub (20-80)": 60, "Low (80-200)": 102, "Low-Mid (200-500)": 170, "Mid (500-2k)": 90, "Presence (2-5k)": 80, "Air (5-10k)": 60}
+    wide = ["Low (80-200)", "Low-Mid (200-500)"] if kind == "compare" else ["Low-Mid (200-500)"]
+    data = _column_data(kind)
+    server = _app_server("analyze_spectrum.gui")
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                page = browser.new_page(viewport={"width": 1100, "height": 800}, locale="en-US")
+                page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
+                page.evaluate("window.analyzeUpdate.ready")
+                page.evaluate("window.i18n.setLang('en')")
+                page.evaluate(RENDER_JS, {"data": data, "compare": kind == "compare"})
+                page.evaluate(FRAMES_JS, 2)
+                bands = page.evaluate(EXPORT_TABLES_JS, {"data": data, "widths": widths})[2]
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    edges, headers = bands["edges"], bands["headers"]
+    columns = [right - left for left, right in zip(edges, edges[1:])]
+    assert len(columns) == len(headers) == (7 if kind == "compare" else 6), bands
+    # 6 CSS px stay free on each side of a header, as beside a value.
+    assert all(left + 6 <= text[0] + 0.01 and text[1] <= right - 6 + 0.01
+               for left, right, text in zip(edges, edges[1:], headers)), bands
+    if kind == "compare":
+        assert columns.pop(0) == 316, columns  # 30% of the table's 1052 CSS px
+    equal = [column for name, column in zip(widths, columns) if name not in wide]
+    assert max(equal) - min(equal) < 0.01, columns
+    assert all(column > max(equal) + 1 for name, column in zip(widths, columns) if name in wide), columns
+
+
 COLUMN_JS = """() => {
     const results = document.getElementById('results');
     const uplotCanvases = activeUPlots.map(u => u.ctx.canvas);
