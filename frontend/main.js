@@ -1359,15 +1359,24 @@ function _buildSummaryTables(data) {
   return [t1, t2, t3];
 }
 
-function _calcColWidths(header, w) {
-  // Give "Track" column 30% of width, rest share equally
+// Column widths of a table w wide, where the header of column i needs needed[i]: "Track" takes 30%, and the other columns
+// share the rest equally, except that a column whose header needs more than its share takes what it needs.
+function _calcColWidths(header, needed, w) {
+  const widths = Array(header.length);
+  let shared = header.map((_, i) => i);
+  let rest = w;
   if (header[0] === "Track") {
-    const trackW = Math.round(w * 0.30);
-    const rest = (w - trackW) / (header.length - 1);
-    return [trackW, ...Array(header.length - 1).fill(rest)];
+    widths[0] = Math.round(w * 0.30);
+    rest -= widths[0];
+    shared = shared.slice(1);
   }
-  const colW = w / header.length;
-  return Array(header.length).fill(colW);
+  // From the widest header: once one fits an equal share of what is left, so do the ones after it.
+  shared.sort((a, b) => needed[b] - needed[a]);
+  shared.forEach((i, done) => {
+    widths[i] = Math.max(needed[i], rest / (shared.length - done));
+    rest -= widths[i];
+  });
+  return widths;
 }
 
 // Marker labels below a chart's x axis, in the markers' order: on the first row, or on the second row when they would
@@ -1397,11 +1406,13 @@ function _truncText(ctx, text, maxW) {
 }
 
 function _drawTable(ctx, x0, y, w, header, rows, dark) {
-  const colWidths = _calcColWidths(header, w);
   const ROW_H = 26;
   const CELL_PAD = 6;
   const FONT = "13px " + CHART_FONT_FAMILY;
   const BOLD = "bold " + FONT;
+  ctx.font = BOLD;
+  const headerTexts = header.map(name => window.i18n.t(name));
+  const colWidths = _calcColWidths(header, headerTexts.map(text => ctx.measureText(text).width + CELL_PAD * 2), w);
   const lineColor = dark ? "#2a4a6a" : "#90CAF9";
   const totalH = ROW_H * (1 + rows.length);
 
@@ -1410,13 +1421,12 @@ function _drawTable(ctx, x0, y, w, header, rows, dark) {
   ctx.fillRect(x0, y, w, ROW_H);
 
   // Header text
-  ctx.font = BOLD;
   ctx.fillStyle = dark ? "#90caf9" : "#0D47A1";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   var cx = x0;
   for (let i = 0; i < header.length; i++) {
-    ctx.fillText(window.i18n.t(header[i]), cx + colWidths[i] / 2, y + ROW_H / 2);
+    ctx.fillText(headerTexts[i], cx + colWidths[i] / 2, y + ROW_H / 2);
     cx += colWidths[i];
   }
   y += ROW_H;
